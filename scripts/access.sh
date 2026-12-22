@@ -21,6 +21,6 @@ kubectl get nodes' --query logs -o tsv
 if [[ ${3:-} == ingress ]]; then
   az aks command invoke -g "$group" -n "${prefix}-aks" --command 'set -e
 helm repo add traefik https://traefik.github.io/charts
-helm upgrade --install edge traefik/traefik -n edge --create-namespace --set providers.kubernetesCRD.enabled=false --wait
+helm upgrade --install edge traefik/traefik -n edge --create-namespace --set ingressClass.name=traefik --set providers.kubernetesCRD.enabled=false --wait
 kubectl get svc -n edge' --query logs -o tsv
 fi
