@@ -1,0 +1,4 @@
+apiVersion: v2
+name: desk
+version: 0.1.0
+description: Internal incident desk for a dedicated development namespace
