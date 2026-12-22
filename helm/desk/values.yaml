@@ -1,2 +1,4 @@
 frontend: example.invalid/frontend:dev
 backend: example.invalid/backend:dev
+
+publicDemo: false
