@@ -1,0 +1,36 @@
+name: Bootstrap state
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+  id-token: write
+concurrency:
+  group: desk-dev
+  cancel-in-progress: false
+env:
+  GROUP: ${{ fromJSON(vars.DESK_CONFIG).group }}
+  TF_VAR_resource_group: ${{ fromJSON(vars.DESK_CONFIG).group }}
+  PREFIX: ${{ fromJSON(vars.DESK_CONFIG).prefix }}
+jobs:
+  setup:
+    if: github.ref == 'refs/heads/main' && vars.DESK_CONFIG != ''
+    runs-on: ubuntu-latest
+    environment: desk-apply
+    steps:
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ fromJSON(vars.DESK_CONFIG).apply }}
+          tenant-id: ${{ fromJSON(vars.DESK_CONFIG).tenant }}
+          subscription-id: ${{ fromJSON(vars.DESK_CONFIG).subscription }}
+      - name: Configure private state storage
+        env:
+          STATE: ${{ fromJSON(vars.DESK_CONFIG).state }}
+          REGION: ${{ fromJSON(vars.DESK_CONFIG).region }}
+        run: |
+          set -euo pipefail
+          if ! az storage account show -g "$GROUP" -n "$STATE" -o none 2>/dev/null; then
+            az storage account create -g "$GROUP" -n "$STATE" -l "$REGION" --sku Standard_LRS --kind StorageV2 --allow-blob-public-access false --allow-shared-key-access false --min-tls-version TLS1_2 --https-only true --tags workload=desk-state -o none
+          fi
+          test "$(az storage account show -g "$GROUP" -n "$STATE" --query tags.workload -o tsv)" = desk-state
+          az storage account blob-service-properties update -g "$GROUP" --account-name "$STATE" --enable-versioning true --enable-delete-retention true --delete-retention-days 7 --enable-container-delete-retention true --container-delete-retention-days 7 -o none
+          az storage container-rm create -g "$GROUP" --storage-account "$STATE" --name tfstate --public-access off -o none

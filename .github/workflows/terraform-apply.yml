@@ -8,10 +8,12 @@ concurrency:
   group: desk-dev
   cancel-in-progress: false
 env:
-  PREFIX: ${{ vars.PREFIX }}
+  GROUP: ${{ fromJSON(vars.DESK_CONFIG).group }}
+  TF_VAR_resource_group: ${{ fromJSON(vars.DESK_CONFIG).group }}
+  PREFIX: ${{ fromJSON(vars.DESK_CONFIG).prefix }}
 jobs:
   preview:
-    if: github.ref == 'refs/heads/main' && vars.AZURE_ENABLED == 'true'
+    if: github.ref == 'refs/heads/main' && vars.DESK_CONFIG != ''
     runs-on: ubuntu-latest
     timeout-minutes: 45
     environment: desk-plan
@@ -28,16 +30,16 @@ jobs:
       - id: tf
         env:
           ARM_USE_OIDC: 'true'
-          ARM_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
-          ARM_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
-          ARM_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
-          STATE_ACCOUNT: ${{ vars.STATE_ACCOUNT }}
-          TF_VAR_location: ${{ vars.REGION }}
-          TF_VAR_vm_size: ${{ vars.VM_SIZE }}
+          ARM_CLIENT_ID: ${{ fromJSON(vars.DESK_CONFIG).plan }}
+          ARM_TENANT_ID: ${{ fromJSON(vars.DESK_CONFIG).tenant }}
+          ARM_SUBSCRIPTION_ID: ${{ fromJSON(vars.DESK_CONFIG).subscription }}
+          STATE_ACCOUNT: ${{ fromJSON(vars.DESK_CONFIG).state }}
+          TF_VAR_location: ${{ fromJSON(vars.DESK_CONFIG).region }}
+          TF_VAR_vm_size: ${{ fromJSON(vars.DESK_CONFIG).vm }}
           EXPECTED: ''
         run: bash scripts/terraform.sh apply preview
   execute:
-    if: github.ref == 'refs/heads/main' && vars.AZURE_ENABLED == 'true'
+    if: github.ref == 'refs/heads/main' && vars.DESK_CONFIG != ''
     runs-on: ubuntu-latest
     timeout-minutes: 45
     environment: desk-apply
@@ -53,11 +55,11 @@ jobs:
       - id: tf
         env:
           ARM_USE_OIDC: 'true'
-          ARM_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
-          ARM_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
-          ARM_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
-          STATE_ACCOUNT: ${{ vars.STATE_ACCOUNT }}
-          TF_VAR_location: ${{ vars.REGION }}
-          TF_VAR_vm_size: ${{ vars.VM_SIZE }}
+          ARM_CLIENT_ID: ${{ fromJSON(vars.DESK_CONFIG).apply }}
+          ARM_TENANT_ID: ${{ fromJSON(vars.DESK_CONFIG).tenant }}
+          ARM_SUBSCRIPTION_ID: ${{ fromJSON(vars.DESK_CONFIG).subscription }}
+          STATE_ACCOUNT: ${{ fromJSON(vars.DESK_CONFIG).state }}
+          TF_VAR_location: ${{ fromJSON(vars.DESK_CONFIG).region }}
+          TF_VAR_vm_size: ${{ fromJSON(vars.DESK_CONFIG).vm }}
           EXPECTED: ${{ needs.preview.outputs.fingerprint }}
         run: bash scripts/terraform.sh apply execute

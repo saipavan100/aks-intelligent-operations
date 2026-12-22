@@ -13,11 +13,13 @@ concurrency:
   group: desk-dev
   cancel-in-progress: false
 env:
-  PREFIX: ${{ vars.PREFIX }}
+  GROUP: ${{ fromJSON(vars.DESK_CONFIG).group }}
+  TF_VAR_resource_group: ${{ fromJSON(vars.DESK_CONFIG).group }}
+  PREFIX: ${{ fromJSON(vars.DESK_CONFIG).prefix }}
 jobs:
 
   deploy:
-    if: github.ref == 'refs/heads/main' && vars.AZURE_ENABLED == 'true'
+    if: github.ref == 'refs/heads/main' && vars.DESK_CONFIG != ''
     runs-on: ubuntu-latest
     timeout-minutes: 45
 
@@ -34,16 +36,16 @@ jobs:
           kubelogin-version: v0.2.10
       - uses: azure/login@v2
         with:
-          client-id: ${{ vars.AZURE_CLIENT_ID }}
-          tenant-id: ${{ vars.AZURE_TENANT_ID }}
-          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+          client-id: ${{ fromJSON(vars.DESK_CONFIG).deploy }}
+          tenant-id: ${{ fromJSON(vars.DESK_CONFIG).tenant }}
+          subscription-id: ${{ fromJSON(vars.DESK_CONFIG).subscription }}
       - env:
           REVISION: ${{ inputs.revision }}
         run: |
           set -euo pipefail
           export KUBECONFIG="$RUNNER_TEMP/desk.kubeconfig"
           trap 'rm -f "$KUBECONFIG"' EXIT
-          az aks get-credentials -g rg-desk-dev -n "${PREFIX}-aks" --file "$KUBECONFIG"
+          az aks get-credentials -g "$GROUP" -n "${PREFIX}-aks" --file "$KUBECONFIG"
           kubelogin convert-kubeconfig -l azurecli
           [[ "$REVISION" =~ ^[1-9][0-9]*$ ]]
           helm rollback desk "$REVISION" -n desk --wait --timeout 5m

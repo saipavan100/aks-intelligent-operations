@@ -8,10 +8,12 @@ concurrency:
   group: desk-dev
   cancel-in-progress: false
 env:
-  PREFIX: ${{ vars.PREFIX }}
+  GROUP: ${{ fromJSON(vars.DESK_CONFIG).group }}
+  TF_VAR_resource_group: ${{ fromJSON(vars.DESK_CONFIG).group }}
+  PREFIX: ${{ fromJSON(vars.DESK_CONFIG).prefix }}
 jobs:
   publish:
-    if: github.ref == 'refs/heads/main' && vars.AZURE_ENABLED == 'true'
+    if: github.ref == 'refs/heads/main' && vars.DESK_CONFIG != ''
     runs-on: ubuntu-latest
     timeout-minutes: 45
     environment: desk-push
@@ -28,9 +30,9 @@ jobs:
           docker compose -p desk down
       - uses: azure/login@v2
         with:
-          client-id: ${{ vars.AZURE_CLIENT_ID }}
-          tenant-id: ${{ vars.AZURE_TENANT_ID }}
-          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+          client-id: ${{ fromJSON(vars.DESK_CONFIG).push }}
+          tenant-id: ${{ fromJSON(vars.DESK_CONFIG).tenant }}
+          subscription-id: ${{ fromJSON(vars.DESK_CONFIG).subscription }}
       - id: push
         run: |
           set -euo pipefail
@@ -44,7 +46,7 @@ jobs:
             echo "$app=$ref" >> "$GITHUB_OUTPUT"
           done
   deploy:
-    if: github.ref == 'refs/heads/main' && vars.AZURE_ENABLED == 'true'
+    if: github.ref == 'refs/heads/main' && vars.DESK_CONFIG != ''
     runs-on: ubuntu-latest
     timeout-minutes: 45
     needs: publish
@@ -61,9 +63,9 @@ jobs:
           kubelogin-version: v0.2.10
       - uses: azure/login@v2
         with:
-          client-id: ${{ vars.AZURE_CLIENT_ID }}
-          tenant-id: ${{ vars.AZURE_TENANT_ID }}
-          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+          client-id: ${{ fromJSON(vars.DESK_CONFIG).deploy }}
+          tenant-id: ${{ fromJSON(vars.DESK_CONFIG).tenant }}
+          subscription-id: ${{ fromJSON(vars.DESK_CONFIG).subscription }}
       - env:
           WEB: ${{ needs.publish.outputs.frontend }}
           API: ${{ needs.publish.outputs.backend }}
@@ -71,7 +73,7 @@ jobs:
           set -euo pipefail
           export KUBECONFIG="$RUNNER_TEMP/desk.kubeconfig"
           trap 'rm -f "$KUBECONFIG"' EXIT
-          az aks get-credentials -g rg-desk-dev -n "${PREFIX}-aks" --file "$KUBECONFIG"
+          az aks get-credentials -g "$GROUP" -n "${PREFIX}-aks" --file "$KUBECONFIG"
           kubelogin convert-kubeconfig -l azurecli
           helm upgrade --install desk helm/desk -n desk --atomic --timeout 5m --set-string frontend="$WEB" --set-string backend="$API"
           kubectl -n desk port-forward svc/frontend 18080:8080 >/dev/null &

@@ -26,8 +26,9 @@ variable "prefix" {
 variable "location" { type = string }
 variable "vm_size" { type = string }
 data "azurerm_client_config" "current" {}
+variable "resource_group" { type = string }
 data "azurerm_resource_group" "dev" {
-  name = "rg-desk-dev"
+  name = var.resource_group
 }
 resource "azurerm_container_registry" "app" {
   name                = "${var.prefix}acr"
