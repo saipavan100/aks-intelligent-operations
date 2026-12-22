@@ -1,6 +1,11 @@
 name: Publish and deploy desk
 on:
   workflow_dispatch:
+    inputs:
+      public_demo:
+        type: boolean
+        description: Expose only the demo read listener through Traefik
+        default: false
 permissions:
   contents: read
   id-token: write
@@ -67,6 +72,7 @@ jobs:
           tenant-id: ${{ fromJSON(vars.DESK_CONFIG).tenant }}
           subscription-id: ${{ fromJSON(vars.DESK_CONFIG).subscription }}
       - env:
+          PUBLIC_DEMO: ${{ inputs.public_demo }}
           WEB: ${{ needs.publish.outputs.frontend }}
           API: ${{ needs.publish.outputs.backend }}
         run: |
@@ -75,7 +81,7 @@ jobs:
           trap 'rm -f "$KUBECONFIG"' EXIT
           az aks get-credentials -g "$GROUP" -n "${PREFIX}-aks" --file "$KUBECONFIG"
           kubelogin convert-kubeconfig -l azurecli
-          helm upgrade --install desk helm/desk -n desk --atomic --timeout 5m --set-string frontend="$WEB" --set-string backend="$API"
+          helm upgrade --install desk helm/desk -n desk --set publicDemo="$PUBLIC_DEMO" --atomic --timeout 5m --set-string frontend="$WEB" --set-string backend="$API"
           kubectl -n desk port-forward svc/frontend 18080:8080 >/dev/null &
           pid=$!
           trap 'kill "$pid" || true; rm -f "$KUBECONFIG"' EXIT
