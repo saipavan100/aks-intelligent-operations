@@ -1,0 +1,68 @@
+name: Terraform destroy
+on:
+  workflow_dispatch:
+    inputs:
+      confirmation:
+        description: Type DESTROY desk-dev
+        required: true
+        type: string
+permissions:
+  contents: read
+  id-token: write
+concurrency:
+  group: desk-dev
+  cancel-in-progress: false
+env:
+  PREFIX: ${{ vars.PREFIX }}
+jobs:
+  preview:
+    if: inputs.confirmation == 'DESTROY desk-dev' && github.ref == 'refs/heads/main' && vars.AZURE_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment: desk-plan
+    outputs:
+      fingerprint: ${{ steps.tf.outputs.fingerprint }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.12.2
+          terraform_wrapper: false
+      - id: tf
+        env:
+          ARM_USE_OIDC: 'true'
+          ARM_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+          ARM_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+          ARM_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+          STATE_ACCOUNT: ${{ vars.STATE_ACCOUNT }}
+          TF_VAR_location: ${{ vars.REGION }}
+          TF_VAR_vm_size: ${{ vars.VM_SIZE }}
+          EXPECTED: ''
+        run: bash scripts/terraform.sh destroy preview
+  execute:
+    if: inputs.confirmation == 'DESTROY desk-dev' && github.ref == 'refs/heads/main' && vars.AZURE_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment: desk-destroy
+    needs: preview
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.12.2
+          terraform_wrapper: false
+      - id: tf
+        env:
+          ARM_USE_OIDC: 'true'
+          ARM_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+          ARM_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+          ARM_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+          STATE_ACCOUNT: ${{ vars.STATE_ACCOUNT }}
+          TF_VAR_location: ${{ vars.REGION }}
+          TF_VAR_vm_size: ${{ vars.VM_SIZE }}
+          EXPECTED: ${{ needs.preview.outputs.fingerprint }}
+        run: bash scripts/terraform.sh destroy execute

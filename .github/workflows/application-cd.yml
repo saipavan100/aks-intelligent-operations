@@ -1,0 +1,80 @@
+name: Publish and deploy desk
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+  id-token: write
+concurrency:
+  group: desk-dev
+  cancel-in-progress: false
+env:
+  PREFIX: ${{ vars.PREFIX }}
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main' && vars.AZURE_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment: desk-push
+    outputs:
+      frontend: ${{ steps.push.outputs.frontend }}
+      backend: ${{ steps.push.outputs.backend }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: |
+          docker compose -p desk up --build -d
+          bash tests/smoke.sh
+          docker compose -p desk down
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - id: push
+        run: |
+          set -euo pipefail
+          az acr login -n "${PREFIX}acr" >/dev/null
+          for app in frontend backend; do
+            image="${PREFIX}acr.azurecr.io/$app:$GITHUB_SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+            docker tag "desk-$app" "$image"
+            docker push "$image"
+            ref=$(docker inspect --format '{{index .RepoDigests 0}}' "$image")
+            [[ "$ref" == "${PREFIX}acr.azurecr.io/$app@sha256:"* ]]
+            echo "$app=$ref" >> "$GITHUB_OUTPUT"
+          done
+  deploy:
+    if: github.ref == 'refs/heads/main' && vars.AZURE_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    needs: publish
+    environment: desk-deploy
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: azure/setup-helm@v4
+        with:
+          version: v3.19.0
+      - uses: azure/use-kubelogin@v1
+        with:
+          kubelogin-version: v0.2.10
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - env:
+          WEB: ${{ needs.publish.outputs.frontend }}
+          API: ${{ needs.publish.outputs.backend }}
+        run: |
+          set -euo pipefail
+          export KUBECONFIG="$RUNNER_TEMP/desk.kubeconfig"
+          trap 'rm -f "$KUBECONFIG"' EXIT
+          az aks get-credentials -g rg-desk-dev -n "${PREFIX}-aks" --file "$KUBECONFIG"
+          kubelogin convert-kubeconfig -l azurecli
+          helm upgrade --install desk helm/desk -n desk --atomic --timeout 5m --set-string frontend="$WEB" --set-string backend="$API"
+          kubectl -n desk port-forward svc/frontend 18080:8080 >/dev/null &
+          pid=$!
+          trap 'kill "$pid" || true; rm -f "$KUBECONFIG"' EXIT
+          bash tests/smoke.sh http://127.0.0.1:18080

@@ -25,5 +25,7 @@ jobs:
         with:
           terraform_version: 1.12.2
       - run: bash tests/validate.sh
-      - name: Check pipeline YAML syntax
-        run: ruby -ryaml -e 'Dir["pipelines/*.yml"].each { |file| YAML.parse_file(file) }'
+      - name: Validate workflows and shell scripts
+        run: |
+          for file in scripts/*.sh; do bash -n "$file"; done
+          docker run --rm -v "$PWD:/repo:ro" -w /repo rhysd/actionlint:1.7.7 -shellcheck=""

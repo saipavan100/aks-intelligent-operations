@@ -1,6 +1,6 @@
 # AKS Intelligent Operations
 
-A development lab for investigating Kubernetes failures. Start with an incident desk, deploy it through Azure Pipelines and compare manual diagnoses with a read-only Foundry agent in a later phase.
+A development lab for investigating Kubernetes failures. Start with an incident desk, deploy it through GitHub Actions and compare manual diagnoses with a read-only Foundry agent in a later phase.
 
 ## Run the desk
 
@@ -12,7 +12,7 @@ React and TypeScript call the .NET 10 API through nginx. The latest 100 incident
 
 The bootstrap root provisions separate Azure Blob state storage. The dev root defines ACR, Key Vault and an Entra-enabled AKS cluster. The Helm chart uses only internal services. Run `bash tests/validate.sh` with Helm and Terraform installed. Offline validation requires cached providers.
 
-GitHub checks require no Azure credentials. Azure releases require separate federated service connections and a protected environment. See [the operator guide](docs/runbook.md) before provisioning.
+GitHub checks require no Azure credentials. Azure releases require federated Azure identities and protected GitHub environments. See [the operator guide](docs/runbook.md) before provisioning.
 
 ## Research question
 
