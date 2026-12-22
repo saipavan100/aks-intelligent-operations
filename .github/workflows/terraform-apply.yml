@@ -1,6 +1,9 @@
 name: Terraform apply
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['infra/dev/*.auto.tfvars.json']
 permissions:
   contents: read
   id-token: write
