@@ -1,0 +1,10 @@
+ingressClass:
+  name: traefik
+  isDefaultClass: false
+providers:
+  kubernetesCRD:
+    enabled: false
+  kubernetesIngress:
+    namespaces: [desk]
+deployment:
+  replicas: 1

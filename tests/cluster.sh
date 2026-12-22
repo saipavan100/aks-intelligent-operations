@@ -6,10 +6,12 @@ for app in frontend backend; do
   docker build -t "desk-$app:ci" "$app"
   kind load docker-image "desk-$app:ci"
 done
-helm repo add traefik https://traefik.github.io/charts
-helm upgrade --install edge traefik/traefik -n edge --create-namespace --set service.spec.type=ClusterIP --set deployment.replicas=1 --set ingressClass.name=traefik --set providers.kubernetesCRD.enabled=false --wait
+bash scripts/platform.sh
+EDGE_SERVICE_TYPE=ClusterIP bash scripts/platform.sh ingress
+kubectl get ns desk edge monitoring
+kubectl -n desk get quota,limitrange,networkpolicy,role
 opts=(--set frontend=desk-frontend:ci --set backend=desk-backend:ci -n desk --wait --timeout 180s)
-helm install desk helm/desk --create-namespace "${opts[@]}"
+helm install desk helm/desk "${opts[@]}"
 helm upgrade desk helm/desk "${opts[@]}" --set publicDemo=true
 kubectl -n desk port-forward svc/frontend 18080:8080 &
 kubectl -n edge port-forward svc/edge-traefik 18081:80 &
@@ -23,4 +25,5 @@ done
 helm rollback desk 1 -n desk --wait
 test -z "$(kubectl get ingress -n desk -o name)"
 helm uninstall desk -n desk --wait
+kubectl get namespace desk
 echo "Install, upgrade, read-only ingress, rollback and uninstall passed"

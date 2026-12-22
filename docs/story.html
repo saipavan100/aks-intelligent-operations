@@ -16,7 +16,7 @@ OPEN_SHOT<figcaption>Figure 1. I reported a sample timeout through the real Reac
 <section><small>03 / IDENTITY AND STATE</small><h1>How GitHub signs in</h1>
 <p>I wanted to share the repository without putting an Azure password inside it. I used a short-lived identity check called OpenID Connect, or OIDC.</p>
 <aside>A workflow gets a visitor pass for one job. Azure checks which repository and environment issued the request before accepting it.</aside>
-<h2>Five jobs, five identities</h2>
+<h2>Separate roles for each job</h2>
 <article><b>Plan</b> reads the lab resources. It needs blob access to lease the state during planning.</article>
 <article><b>Apply and destroy</b> have separate identities with Contributor rights in the lab group. Both can change resources, so GitHub review matters.</article>
 <article><b>Publish and deploy</b> are separate. One needs registry push access. The other needs cluster login and write access in the desk namespace.</article>
@@ -56,3 +56,13 @@ kubectl -n desk port-forward svc/frontend 8080:8080</pre>
 <p>A local test cannot prove that Azure can pull the images or assign a public IP. I check the live run separately. I also keep destroy behind a confirmation step because it removes the lab workloads.</p>
 <aside>My next milestone is a read-only troubleshooting agent. I want it to explain a failed pod using events and logs before I consider giving it any ability to make changes.</aside>
 <footer><a href="REPO_URL">github.com/saipavan100/aks-intelligent-operations</a> &nbsp; / &nbsp; <a href="REPO_URL/actions">RUNS</a></footer></section>
+<section><small>07 / THE FIX I KEPT IN GIT</small><h1>Where does the namespace come from?</h1><p>My first release hit a locked door. The app could deploy into a room called desk, but it could not build that room. I had left namespace creation in a shell command.</p>
+<aside>Terraform builds the building. The platform workflow lays out the rooms. Helm brings in the furniture. Removing the furniture should leave the rooms intact.</aside>
+<h2>The deployment sequence</h2>
+<article><b>Terraform → AKS</b><br>The retry created one node in 5 minutes 48 seconds. The registry and vault stayed in place.</article>
+<article><b>Platform → desk, edge, monitoring</b><br>Kustomize groups the namespace files, resource limits, network rules and an unbound reader role. A monitoring namespace alone collects no metrics.</article>
+<article><b>Traefik → frontend → backend</b><br>The public route uses port 8081. The frontend alone can reach the API on 8080. Internal tests can still create sample incidents.</article>
+<pre>kubectl kustomize kubernetes/platform
+bash scripts/platform.sh ingress
+kubectl -n desk get quota,limitrange,networkpolicy</pre>
+<footer><a href="REPO_URL/tree/main/kubernetes/platform">PLATFORM MANIFESTS</a> / <a href="REPO_URL/actions/runs/51175552587">AKS RESULT</a></footer></section>

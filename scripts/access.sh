@@ -42,9 +42,5 @@ if [[ ${3:-} == ingress ]]; then
       sleep 6
     done
   fi
-  kubectl get namespace desk || kubectl create namespace desk
-  kubectl get nodes
-  helm repo add traefik https://traefik.github.io/charts
-  helm upgrade --install edge traefik/traefik -n edge --create-namespace --set ingressClass.name=traefik --set providers.kubernetesCRD.enabled=false --wait
-  kubectl get svc -n edge
+  bash "$(dirname "$0")/platform.sh" ingress
 fi

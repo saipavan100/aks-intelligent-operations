@@ -7,7 +7,7 @@ region=$(az group show -n "$group" --query location -o tsv)
 repo=saipavan100/aks-intelligent-operations
 ids=$(curl -fsSL "https://api.github.com/repos/$repo" | jq -r '"repo:\(.owner.login)@\(.owner.id)/\(.name)@\(.id)"')
 [[ "$ids" == 'repo:saipavan100@129273174/aks-intelligent-operations@1507452331' ]]
-for env in plan apply destroy push deploy; do
+for env in plan apply destroy push deploy platform; do
   name="desk-$env"
   az identity create -g "$group" -n "$name" -l "$region" -o none
   if ! az identity federated-credential show -g "$group" --identity-name "$name" -n github -o none 2>/dev/null; then
