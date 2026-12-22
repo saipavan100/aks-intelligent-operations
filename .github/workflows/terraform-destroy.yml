@@ -13,7 +13,7 @@ permissions:
   contents: read
   id-token: write
 concurrency:
-  group: desk-destroy-validation
+  group: desk-dev
   cancel-in-progress: false
 env:
   GROUP: ${{ fromJSON(vars.DESK_CONFIG).group }}
