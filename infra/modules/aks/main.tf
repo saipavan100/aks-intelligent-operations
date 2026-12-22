@@ -9,6 +9,10 @@ terraform {
 variable "group" { type = string }
 variable "location" { type = string }
 variable "vm_size" { type = string }
+variable "node_count" {
+  type    = number
+  default = 2
+}
 variable "name" { type = string }
 
 data "azurerm_client_config" "current" {}
@@ -28,7 +32,7 @@ resource "azurerm_kubernetes_cluster" "this" {
   }
   default_node_pool {
     name       = "system"
-    node_count = 2
+    node_count = var.node_count
     vm_size    = var.vm_size
   }
   identity { type = "SystemAssigned" }
