@@ -48,10 +48,10 @@ resource "azurerm_key_vault" "app" {
 }
 module "aks" {
   node_count = 1
-  source       = "../modules/aks"
-  group        = data.azurerm_resource_group.dev.name
-  location     = var.location
-  vm_size      = var.vm_size
-  name         = "${var.prefix}-aks"
+  source     = "../modules/aks"
+  group      = data.azurerm_resource_group.dev.name
+  location   = var.location
+  vm_size    = var.vm_size
+  name       = "${var.prefix}-aks"
 }
 output "pull_identity" { value = module.aks.pull_identity }
