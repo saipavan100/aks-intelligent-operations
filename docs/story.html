@@ -1,0 +1,58 @@
+<!doctype html><meta charset="utf-8"><style>
+@page{size:800px 1040px;margin:0}*{box-sizing:border-box}body{margin:0;color:#152c40;font:20px/1.4 Arial,sans-serif}section{width:800px;height:1040px;break-after:page;padding:54px;background:#f7f9f7;border-top:12px solid #008774;position:relative}section:last-child{break-after:auto}h1{font-size:45px;line-height:1.06;letter-spacing:-1.6px;margin:24px 0}h2{font-size:25px;margin:22px 0 4px}p{margin:10px 0 18px}small,footer{font:bold 16px Arial;color:#087363;letter-spacing:1px}footer{position:absolute;bottom:34px}img{width:100%;display:block;border-radius:10px}pre,aside{white-space:pre-wrap;background:#112838;color:#f3faf9;padding:18px;font:17px/1.55 monospace;border-radius:8px}aside{font:21px/1.4 Arial;background:#e0f2ec;color:#17483e}a{color:#006653}article{padding:14px 18px;background:#fff;border-left:5px solid #008774;margin:9px 0;font-size:20px}b{color:#006653}strong{color:#10283b}figcaption{font-size:17px;color:#486175;margin:10px 0 18px}</style>
+<section><small>AZURE LAB / 01 · FIELD NOTES</small><h1>My Terraform plan passed.<br>Azure still said no.</h1>
+<p>I built an incident dashboard to learn how a change travels from a Git commit to a Kubernetes cluster. The most useful lesson came when only part of the infrastructure deployed.</p>
+OPEN_SHOT<figcaption>Figure 1. I reported a sample timeout through the real React app running in Docker Compose on a GitHub runner.</figcaption><footer>SAIPAVAN100 / AKS INTELLIGENT OPERATIONS</footer></section>
+<section><small>02 / ARCHITECTURE</small><h1>Two paths through the system</h1>
+<p>Think of a restaurant. The delivery team stocks the kitchen. The front desk takes requests. A customer should never need the keys to the stockroom.</p>
+<h2>How I deliver a release</h2>
+<article><b>1. GitHub Actions</b> checks the TypeScript frontend and .NET API together in Docker. A separate job validates Terraform and renders the Helm chart.</article>
+<article><b>2. Terraform</b> reads the existing resource group and compares Azure with its state in Blob Storage. A reviewer checks the planned changes before apply.</article>
+<article><b>3. Container Registry</b> stores both images. The release workflow passes their digests to Helm, so Kubernetes knows the exact builds to run.</article>
+<h2>How a visitor reaches the app</h2>
+<article><b>4. The proposed public path</b> starts at an Azure load balancer. Traefik reads the Kubernetes Ingress rule and forwards requests to the read-only Service.</article>
+<article><b>5. Nginx</b> serves React and forwards incident reads to the internal API. The .NET process uses SQLite. Replacing that container resets the demo data.</article>
+<footer>DESIGN / THE RELEASE PATH AND THE REQUEST PATH</footer></section>
+<section><small>03 / IDENTITY AND STATE</small><h1>How GitHub signs in</h1>
+<p>I wanted to share the repository without putting an Azure password inside it. I used a short-lived identity check called OpenID Connect, or OIDC.</p>
+<aside>A workflow gets a visitor pass for one job. Azure checks which repository and environment issued the request before accepting it.</aside>
+<h2>Five jobs, five identities</h2>
+<article><b>Plan</b> reads the lab resources. It needs blob access to lease the state during planning.</article>
+<article><b>Apply and destroy</b> have separate identities with Contributor rights in the lab group. Both can change resources, so GitHub review matters.</article>
+<article><b>Publish and deploy</b> are separate. One needs registry push access. The other needs cluster login and write access in the desk namespace.</article>
+<h2>Where the information lives</h2>
+<p>Git holds the design. Blob Storage holds Terraform’s inventory. Key Vault is reserved for future application secrets. The demo uses no database password.</p>
+<p>The bootstrap workflow disabled shared keys and public blob access and enabled version recovery. The state container stays outside the application destroy operation.</p>
+<footer>SECURITY / NEVER PUBLISH STATE, TOKENS OR KUBECONFIG</footer></section>
+<section><small>04 / THE FAILED APPLY</small><h1>Four available cores did not guarantee a VM</h1>
+<p>The subscription showed four available regional vCPUs. I reduced the development pool to one four-core node. Terraform accepted the configuration, but Azure rejected the selected VM size in East US.</p>
+<h2>What the first run actually did</h2>
+<article><b>Container Registry</b> finished in 21 seconds.</article>
+<article><b>Key Vault</b> finished in 2 minutes and 28 seconds.</article>
+<article><b>AKS</b> returned HTTP 400. Standard_D4s_v5 was unavailable for this subscription in East US.</article>
+<h2>How I checked the alternatives</h2>
+<pre>az vm list-usage -l eastus -o table
+az vm list-skus -l eastus --resource-type virtualMachines \
+  --query '[].name' -o tsv | grep Standard_D4</pre>
+<p>I chose Standard_D4s_v4 from the allowed list. The next preview showed one create and two unchanged resources. Keeping the state saved me from rebuilding the registry and vault.</p>
+<aside>A plan is like a shopping list. It tells me what I need. The store still decides what it can supply.</aside>
+<footer><a href="REPO_URL/actions/runs/51124344792">FIRST APPLY</a> &nbsp; / &nbsp; <a href="REPO_URL/actions/runs/51175552587">CORRECTED RUN</a></footer></section>
+<section><small>05 / APPLICATION TEST</small><h1>Can I resolve the incident?</h1>
+CLOSED_SHOT<figcaption>Figure 2. The browser test clicked Resolve and waited for the action to disappear. This tests the container build independently of Azure.</figcaption>
+<pre>docker compose up -d --build
+bash tests/smoke.sh
+docker compose down</pre>
+<p>The smoke test also sends an empty title and expects HTTP 400. A healthy page alone would miss that bug.</p>
+<footer>LOCAL REPRODUCTION / DOCKER COMPOSE, BASH, CURL AND JQ</footer></section><section><small>06 / HOW I CHECK A RELEASE</small><h1>What counts as working?</h1>
+<p>I check three things separately. Can the app handle an incident? Can Kubernetes run and roll it back? Can this Azure subscription host the exact same release?</p>
+<h2>Checks on a disposable cluster</h2><pre>bash tests/validate.sh
+bash tests/cluster.sh</pre>
+<p>The cluster test installs the chart, upgrades it with a read-only route and checks that public writes fail. Then it rolls back to the first revision and checks that the route disappears.</p>
+<h2>Checks after a live deployment</h2>
+<pre>kubectl get nodes
+kubectl -n desk get pods,svc,ingress
+helm history desk -n desk
+kubectl -n desk port-forward svc/frontend 8080:8080</pre>
+<p>A local test cannot prove that Azure can pull the images or assign a public IP. I check the live run separately. I also keep destroy behind a confirmation step because it removes the lab workloads.</p>
+<aside>My next milestone is a read-only troubleshooting agent. I want it to explain a failed pod using events and logs before I consider giving it any ability to make changes.</aside>
+<footer><a href="REPO_URL">github.com/saipavan100/aks-intelligent-operations</a> &nbsp; / &nbsp; <a href="REPO_URL/actions">RUNS</a></footer></section>

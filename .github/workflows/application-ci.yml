@@ -12,6 +12,17 @@ jobs:
           persist-credentials: false
       - run: docker compose up -d --build
       - run: bash tests/smoke.sh
+      - name: Capture dashboard and build field notes
+        run: |
+          pip install playwright
+          python docs/capture.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AKS-Lab
+          path: |
+            AKS-Lab.pdf
+            open.jpg
+            closed.jpg
       - if: always()
         run: docker compose down
   manifests:
