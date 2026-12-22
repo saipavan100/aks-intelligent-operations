@@ -1,11 +1,14 @@
 name: Terraform plan
 on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/terraform-plan.yml']
   workflow_dispatch:
 permissions:
   contents: read
   id-token: write
 concurrency:
-  group: desk-dev
+  group: desk-plan-validation
   cancel-in-progress: false
 env:
   GROUP: ${{ fromJSON(vars.DESK_CONFIG).group }}

@@ -1,5 +1,8 @@
 name: Terraform destroy
 on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/terraform-destroy.yml']
   workflow_dispatch:
     inputs:
       confirmation:
@@ -10,7 +13,7 @@ permissions:
   contents: read
   id-token: write
 concurrency:
-  group: desk-dev
+  group: desk-destroy-validation
   cancel-in-progress: false
 env:
   GROUP: ${{ fromJSON(vars.DESK_CONFIG).group }}
@@ -18,7 +21,7 @@ env:
   PREFIX: ${{ fromJSON(vars.DESK_CONFIG).prefix }}
 jobs:
   preview:
-    if: inputs.confirmation == 'DESTROY desk-dev' && github.ref == 'refs/heads/main' && vars.DESK_CONFIG != ''
+    if: (github.event_name == 'push' || inputs.confirmation == 'DESTROY desk-dev') && github.ref == 'refs/heads/main' && vars.DESK_CONFIG != ''
     runs-on: ubuntu-latest
     timeout-minutes: 45
     environment: desk-plan
@@ -44,7 +47,7 @@ jobs:
           EXPECTED: ''
         run: bash scripts/terraform.sh destroy preview
   execute:
-    if: inputs.confirmation == 'DESTROY desk-dev' && github.ref == 'refs/heads/main' && vars.DESK_CONFIG != ''
+    if: github.event_name == 'workflow_dispatch' && inputs.confirmation == 'DESTROY desk-dev' && github.ref == 'refs/heads/main' && vars.DESK_CONFIG != ''
     runs-on: ubuntu-latest
     timeout-minutes: 45
     environment: desk-destroy
