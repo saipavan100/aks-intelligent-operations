@@ -1,0 +1,55 @@
+parameters:
+  - name: action
+    type: string
+  - name: execute
+    type: boolean
+steps:
+  - bash: |
+      set -euo pipefail
+      cd "$(Agent.TempDirectory)"
+      base=https://releases.hashicorp.com/terraform/1.12.2
+      file=terraform_1.12.2_linux_amd64.zip
+      curl -fsSLO "$base/$file"
+      curl -fsSLO "$base/terraform_1.12.2_SHA256SUMS"
+      grep " $file$" terraform_1.12.2_SHA256SUMS | sha256sum -c -
+      unzip -o "$file" terraform
+      echo "##vso[task.prependpath]$(Agent.TempDirectory)"
+    displayName: Install verified Terraform archive
+  - ${{ if eq(parameters.execute, true) }}:
+      - download: current
+        artifact: review
+  - task: AzureCLI@2
+    inputs:
+      azureSubscription: desk-infra
+      addSpnToEnvironment: true
+      visibleAzLogin: false
+      scriptType: bash
+      scriptLocation: inlineScript
+      inlineScript: |
+        set -euo pipefail
+        export ARM_USE_OIDC=true ARM_OIDC_TOKEN="$idToken" ARM_CLIENT_ID="$servicePrincipalId" ARM_TENANT_ID="$tenantId"
+        export ARM_SUBSCRIPTION_ID="$(az account show --query id -o tsv)"
+        cd infra/dev
+        terraform init -input=false -backend-config="storage_account_name=$STATE_ACCOUNT"
+        terraform validate
+        plan="$(Agent.TempDirectory)/dev.tfplan"
+        trap 'rm -f "$plan"' EXIT
+        flags=()
+        if [[ "$ACTION" == destroy ]]; then flags+=(-destroy); fi
+        terraform plan -input=false -lock-timeout=2m "${flags[@]}" -out="$plan" > /dev/null
+        terraform show -json "$plan" | jq -Sc '[.resource_changes[]? | {address, actions: .change.actions}]' | tee changes.json
+        terraform show -json "$plan" | jq -Sc '.resource_changes' | sha256sum > fingerprint
+        if [[ "$EXECUTE" == True || "$EXECUTE" == true ]]; then
+          cmp fingerprint "$(Pipeline.Workspace)/review/fingerprint"
+          terraform apply -input=false -lock-timeout=2m "$plan"
+        fi
+    env:
+      STATE_ACCOUNT: $(stateAccount)
+      TF_VAR_prefix: $(prefix)
+      TF_VAR_location: $(region)
+      TF_VAR_vm_size: $(vmSize)
+      ACTION: ${{ parameters.action }}
+      EXECUTE: '${{ parameters.execute }}'
+  - ${{ if eq(parameters.execute, false) }}:
+      - publish: infra/dev/fingerprint
+        artifact: review

@@ -11,6 +11,8 @@ variable "location" { type = string }
 variable "vm_size" { type = string }
 variable "name" { type = string }
 
+data "azurerm_client_config" "current" {}
+
 resource "azurerm_kubernetes_cluster" "this" {
   name                      = var.name
   location                  = var.location
@@ -21,6 +23,7 @@ resource "azurerm_kubernetes_cluster" "this" {
   oidc_issuer_enabled       = true
   workload_identity_enabled = true
   azure_active_directory_role_based_access_control {
+    tenant_id          = data.azurerm_client_config.current.tenant_id
     azure_rbac_enabled = true
   }
   default_node_pool {
