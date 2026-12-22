@@ -1,5 +1,5 @@
 <!doctype html><meta charset="utf-8"><style>
-@page{size:800px 1040px;margin:0}*{box-sizing:border-box}body{margin:0;color:#152c40;font:20px/1.4 Arial,sans-serif}section{width:800px;height:1040px;break-after:page;padding:54px;background:#f7f9f7;border-top:12px solid #008774;position:relative}section:last-child{break-after:auto}h1{font-size:45px;line-height:1.06;letter-spacing:-1.6px;margin:24px 0}h2{font-size:25px;margin:22px 0 4px}p{margin:10px 0 18px}small,footer{font:bold 16px Arial;color:#087363;letter-spacing:1px}footer{position:absolute;bottom:34px}img{width:100%;display:block;border-radius:10px}pre,aside{white-space:pre-wrap;background:#112838;color:#f3faf9;padding:18px;font:17px/1.55 monospace;border-radius:8px}aside{font:21px/1.4 Arial;background:#e0f2ec;color:#17483e}a{color:#006653}article{padding:14px 18px;background:#fff;border-left:5px solid #008774;margin:9px 0;font-size:20px}b{color:#006653}strong{color:#10283b}figcaption{font-size:17px;color:#486175;margin:10px 0 18px}section:last-child{font-size:18px}section:last-child article{font-size:18px;padding:10px}section:last-child h1{font-size:38px}section:last-child aside{font-size:18px}</style>
+@page{size:800px 1040px;margin:0}*{box-sizing:border-box}body{margin:0;color:#152c40;font:20px/1.4 Arial,sans-serif}section{width:800px;height:1040px;break-after:page;padding:54px;background:#f7f9f7;border-top:12px solid #008774;position:relative}section:nth-of-type(n+7){break-after:auto}h1{font-size:45px;line-height:1.06;letter-spacing:-1.6px;margin:24px 0}h2{font-size:25px;margin:22px 0 4px}p{margin:10px 0 18px}small,footer{font:bold 16px Arial;color:#087363;letter-spacing:1px}footer{position:absolute;bottom:34px}img{width:100%;display:block;border-radius:10px}pre,aside{white-space:pre-wrap;background:#112838;color:#f3faf9;padding:18px;font:17px/1.55 monospace;border-radius:8px}aside{font:21px/1.4 Arial;background:#e0f2ec;color:#17483e}a{color:#006653}article{padding:14px 18px;background:#fff;border-left:5px solid #008774;margin:9px 0;font-size:20px}b{color:#006653}strong{color:#10283b}figcaption{font-size:17px;color:#486175;margin:10px 0 18px}section:nth-of-type(n+7){font-size:18px}section:nth-of-type(n+7) article{font-size:18px;padding:10px}section:nth-of-type(n+7) h1{font-size:38px}section:nth-of-type(n+7) aside{font-size:18px}</style>
 <section><small>AZURE LAB / 01 · FIELD NOTES</small><h1>My Terraform plan passed.<br>Azure still said no.</h1>
 <p>I built an incident dashboard to learn how a change travels from a Git commit to a Kubernetes cluster. The most useful lesson came when only part of the infrastructure deployed.</p>
 OPEN_SHOT<figcaption>Figure 1. I reported a sample timeout through the real React app running in Docker Compose on a GitHub runner.</figcaption><footer>SAIPAVAN100 / AKS INTELLIGENT OPERATIONS</footer></section>
@@ -10,7 +10,7 @@ OPEN_SHOT<figcaption>Figure 1. I reported a sample timeout through the real Reac
 <article><b>2. Terraform</b> reads the existing resource group and compares Azure with its state in Blob Storage. A reviewer checks the planned changes before apply.</article>
 <article><b>3. Container Registry</b> stores both images. The release workflow passes their digests to Helm, so Kubernetes knows the exact builds to run.</article>
 <h2>How a visitor reaches the app</h2>
-<article><b>4. The proposed public path</b> starts at an Azure load balancer. Traefik reads the Kubernetes Ingress rule and forwards requests to the read-only Service.</article>
+<article><b>4. The public path</b> starts at an Azure load balancer. Traefik reads the Kubernetes Ingress rule and forwards requests to the read-only Service.</article>
 <article><b>5. Nginx</b> serves React and forwards incident reads to the internal API. The .NET process uses SQLite. Replacing that container resets the demo data.</article>
 <footer>DESIGN / THE RELEASE PATH AND THE REQUEST PATH</footer></section>
 <section><small>03 / IDENTITY AND STATE</small><h1>How GitHub signs in</h1>
@@ -66,3 +66,22 @@ kubectl -n desk port-forward svc/frontend 8080:8080</pre>
 bash scripts/platform.sh ingress
 kubectl -n desk get quota,limitrange,networkpolicy</pre>
 <footer><a href="REPO_URL/tree/main/kubernetes/platform">PLATFORM MANIFESTS</a> / <a href="REPO_URL/actions/runs/51175552587">AKS RESULT</a></footer></section>
+<section><small>08 / LIVE RELEASE</small><h1>The first real request</h1>
+<p>I opened the public address from the load balancer. The dashboard said “Connected” and showed one resolved incident called “Pipeline smoke test”. That record mattered more than the page title. It proved the browser could reach the API through the public route.</p>
+<h2>What happened along the way</h2>
+<article><b>Public traffic</b><br>Azure Load Balancer accepted HTTP on port 80. Traefik matched the Ingress and sent the request to the read-only frontend on port 8081.</article>
+<article><b>Inside the cluster</b><br>Nginx passed the incident query to the .NET API on port 8080. Only frontend pods were allowed to reach the backend by the ingress policy.</article>
+<article><b>Deployment checks</b><br>The GitHub job used a port forward to test writes internally. In the disposable cluster, POST, PUT and DELETE through Traefik returned 403.</article>
+<aside>I used sample data over HTTP. Before handling real incidents I would add HTTPS, authentication and durable storage.</aside>
+<footer><a href="REPO_URL/actions/runs/51177345287">HELM DEPLOYMENT</a> / <a href="REPO_URL/actions/runs/51179120713">TEST RESULTS</a></footer></section>
+<section><small>09 / OPERATIONS</small><h1>Closing the lab</h1>
+<p>I wanted to keep the project and release the compute. The repository holds the instructions for rebuilding it. The running cluster is only one copy of that design.</p>
+<h2>What I checked before deletion</h2>
+<pre>terraform plan -destroy</pre>
+<p>The pipeline ran this preview against remote state. It listed three resources for deletion. I reviewed the cluster, container registry and vault together because deleting the registry also removes the built images.</p>
+<h2>How I checked the result</h2>
+<pre>az resource list -g RG-Lab -o table
+az aks list -g RG-Lab -o table</pre>
+<p>The state storage and deployment identities have a separate lifecycle. A successful destroy run covers the Terraform resources in this state. I also check for leftover disks and public IPs in the managed node group.</p>
+<aside>For this run I applied the Git manifests in Cloud Shell with temporary operator access. I verified its removal. The platform workflow still needs its own identity configured before a fully automated rebuild.</aside>
+<footer><a href="REPO_URL/actions/runs/51180059611">PREVIEW</a> / <a href="REPO_URL/actions/runs/51180859629">CLEANUP RUN</a> / <a href="REPO_URL">SOURCE CODE</a></footer></section>
