@@ -7,6 +7,7 @@ def photo(name):
 with sync_playwright() as pw:
     browser=pw.chromium.launch(channel="chrome",args=["--no-sandbox"])
     page=browser.new_page(viewport={"width":1000,"height":780})
+    page.on("pageerror", lambda e: print(str(e)))
     page.goto("http://127.0.0.1:8080")
     page.get_by_text("Connected",exact=True).wait_for()
     page.get_by_placeholder("What went wrong?").fill("Checkout API is timing out")

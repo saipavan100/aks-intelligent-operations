@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 set -euo pipefail
 kind create cluster --wait 120s
-trap 'kind delete cluster' EXIT
+trap 'kubectl get pods -A; kubectl get events -A --sort-by=.metadata.creationTimestamp | tail -15; kind delete cluster' EXIT
 for app in frontend backend; do
   docker build -t "desk-$app:ci" "$app"
   kind load docker-image "desk-$app:ci"
 done
 helm repo add traefik https://traefik.github.io/charts
-helm upgrade --install edge traefik/traefik -n edge --create-namespace --set service.spec.type=ClusterIP --set providers.kubernetesCRD.enabled=false --wait
+helm upgrade --install edge traefik/traefik -n edge --create-namespace --set service.spec.type=ClusterIP --set deployment.replicas=1 --set providers.kubernetesCRD.enabled=false --wait
 opts=(--set frontend=desk-frontend:ci --set backend=desk-backend:ci -n desk --wait --timeout 180s)
 helm install desk helm/desk --create-namespace "${opts[@]}"
 helm upgrade desk helm/desk "${opts[@]}" --set publicDemo=true
