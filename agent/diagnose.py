@@ -5,17 +5,17 @@ import os
 
 from azure.ai.projects import AIProjectClient
 from azure.identity import DefaultAzureCredential
+from jsonschema import ValidationError, validate
 
 from cluster import Cluster
-from create_agent import AGENT_NAME, REPORT_TOOL
+from create_agent import AGENT_NAME, REPORT_TOOL, VERDICT
 
 # Bounds the cost of a run if the model keeps asking for more evidence.
 MAX_ROUNDS = 8
 
 
-def diagnose(openai, cluster):
-    """Return the agent's diagnosis, the tool results it saw and the tokens it used."""
-    seen, tokens = [], {"input": 0, "output": 0}
+def diagnose(openai, cluster, seen, tokens):
+    """Return the agent's diagnosis. Tool results and token use are added to seen and tokens as they happen."""
     conversation = openai.conversations.create()
     message = f"Diagnose the namespace {cluster.namespace}."
     try:
@@ -31,14 +31,20 @@ def diagnose(openai, cluster):
             has_read = bool(seen)
             message = []
             for call in calls:
-                arguments = json.loads(call.arguments)
-                if call.name == REPORT_TOOL:
-                    if has_read:
-                        return arguments, seen, tokens
-                    output = "error: read the cluster first, starting with list_pods"
+                try:
+                    arguments = json.loads(call.arguments)
+                except json.JSONDecodeError as error:
+                    output = f"error: the arguments are not valid JSON: {error}"
                 else:
-                    output = cluster.call(call.name, arguments)
-                    seen.append({"tool": call.name, "arguments": call.arguments, "output": output})
+                    if call.name == REPORT_TOOL:
+                        fault = _fault(arguments, seen) if has_read else "read the cluster first, with list_pods"
+                        if not fault:
+                            return arguments
+                        print(f"Sent back:   {fault}")
+                        output = f"error: {fault}"
+                    else:
+                        output = cluster.call(call.name, arguments)
+                        seen.append({"tool": call.name, "arguments": call.arguments, "output": output})
                 message.append({"type": "function_call_output", "call_id": call.call_id, "output": output})
         raise RuntimeError(f"No diagnosis after {MAX_ROUNDS} rounds")
     finally:
@@ -58,42 +64,56 @@ def is_supported(evidence, seen):
     )
 
 
+def _fault(report, seen):
+    """Say what is wrong with a report, or return None. The model can send one that breaks the schema."""
+    try:
+        validate(report, VERDICT)
+    except ValidationError as error:
+        return f"{error.json_path}: {error.message}"
+    if report["verdict"] in ("image_pull_failure", "application_crash") and not report["evidence"]:
+        return "a failure needs at least one evidence quote"
+    for item in report["evidence"]:
+        if not is_supported(item, seen):
+            return f"this quote is not in any {item['tool']} result, copy one line exactly: {item['quote']}"
+    return None
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--namespace", default="desk")
-    parser.add_argument("--expect", help="fail unless this is the verdict and every quote is found")
+    parser.add_argument("--expect", help="fail unless this is the verdict")
     parser.add_argument("--save", help="write the diagnosis and every tool result to this JSON file")
     args = parser.parse_args()
 
-    with (
-        AIProjectClient(
-            endpoint=os.environ["FOUNDRY_PROJECT_ENDPOINT"], credential=DefaultAzureCredential()
-        ) as project,
-        project.get_openai_client(agent_name=AGENT_NAME) as openai,
-    ):
-        diagnosis, seen, tokens = diagnose(openai, Cluster(args.namespace))
+    diagnosis, seen, tokens = None, [], {"input": 0, "output": 0}
+    try:
+        with (
+            AIProjectClient(
+                endpoint=os.environ["FOUNDRY_PROJECT_ENDPOINT"], credential=DefaultAzureCredential()
+            ) as project,
+            project.get_openai_client(agent_name=AGENT_NAME) as openai,
+        ):
+            diagnosis = diagnose(openai, Cluster(args.namespace), seen, tokens)
+    finally:
+        # Keep the evidence of a failed run too.
+        if args.save:
+            with open(args.save, "w", encoding="utf-8") as file:
+                json.dump({"diagnosis": diagnosis, "tool_results": seen, "tokens": tokens}, file, indent=2)
 
     print(f"Verdict:     {diagnosis['verdict']}")
     print(f"Pod:         {diagnosis['pod'] or '-'}")
     print(f"Explanation: {diagnosis['explanation']}")
-    print("Evidence:")
+    print("Evidence, every quote found in the cluster output:")
     for item in diagnosis["evidence"]:
-        mark = "found in cluster output" if is_supported(item, seen) else "NOT FOUND, do not trust"
-        print(f"  [{item['tool']}] {item['quote']}  ({mark})")
+        print(f"  [{item['tool']}] {item['quote']}")
     print(f"Next step:   {diagnosis['next_step']}")
+    print(f"Tools run:   {', '.join(result['tool'] for result in seen)}")
     print(f"Tokens:      {tokens['input']} in, {tokens['output']} out")
 
-    if args.save:
-        with open(args.save, "w", encoding="utf-8") as file:
-            json.dump({"diagnosis": diagnosis, "tool_results": seen, "tokens": tokens}, file, indent=2)
-
     if args.expect:
-        evidence = diagnosis["evidence"]
         if diagnosis["verdict"] != args.expect:
             parser.exit(1, f"FAILED: expected {args.expect}\n")
-        if not evidence or not all(is_supported(item, seen) for item in evidence):
-            parser.exit(1, "FAILED: the evidence is missing or was not found in the cluster output\n")
-        print("PASSED: the verdict and its evidence are correct")
+        print("PASSED: the verdict is correct")
 
 
 if __name__ == "__main__":
