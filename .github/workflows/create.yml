@@ -17,7 +17,31 @@ env:
   TF_VAR_resource_group: ${{ fromJSON(vars.DESK_CONFIG).group }}
   PREFIX: ${{ fromJSON(vars.DESK_CONFIG).prefix }}
 jobs:
+  foundation:
+    if: github.ref == 'refs/heads/main' && vars.DESK_CONFIG != ''
+    environment: desk-apply
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.12.2
+          terraform_wrapper: false
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ fromJSON(vars.DESK_CONFIG).apply }}
+          tenant-id: ${{ fromJSON(vars.DESK_CONFIG).tenant }}
+          subscription-id: ${{ fromJSON(vars.DESK_CONFIG).subscription }}
+      - name: Reconcile the state account and container
+        env:
+          TF_VAR_storage_name: ${{ fromJSON(vars.DESK_CONFIG).state }}
+          TF_VAR_location: ${{ fromJSON(vars.DESK_CONFIG).region }}
+          ARM_SUBSCRIPTION_ID: ${{ fromJSON(vars.DESK_CONFIG).subscription }}
+        run: bash scripts/foundation.sh
   preview:
+    needs: foundation
     if: github.ref == 'refs/heads/main' && vars.DESK_CONFIG != ''
     runs-on: ubuntu-latest
     timeout-minutes: 45

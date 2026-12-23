@@ -1,15 +1,17 @@
-# GitHub Actions lab
+# AKS lab operations
 
-The operator runs scripts/trust.sh once in Azure Cloud Shell against a dedicated empty lab resource group. The existing group is a data source and remains after destroy. Verify the immutable GitHub subject and protected main-only environments before granting access. The apply, destroy and deploy environments require review. Contributor on the group can manage its identities, so keep unrelated workloads out of this lab.
+Use a dedicated RG-Lab and the existing main-only GitHub environments. Review changes to workflows and Terraform before approving jobs. The application receives no Azure credentials.
 
-Configure the GitHub Actions repository variable DESK_CONFIG using a JSON object with group, region, prefix, state, vm, subscription, tenant and the five client IDs keyed plan, apply, destroy, push and deploy. Never include passwords, tokens or keys. Remove this variable to disable dispatch. Do not publish the configuration.
+## Identity setup
 
-Run Bootstrap state once. It uses the Azure management API and creates a private tfstate container with versioning. The separate infra/bootstrap Terraform root is an alternative for a dedicated state group. Do not use both. An authorized operator grants Storage Blob Data Contributor at container scope to plan, apply and destroy. Run Terraform plan and check quota and cost before approving apply. Dev requests one four-core node to fit the trial quota. This lab has no redundancy or surge capacity. Verify SKU and cluster acceptance before proceeding. The reusable module defaults to two nodes.
+Keep the existing five managed identities and OIDC trust. For a new lab, review scripts/trust.sh and its repository-specific subject. Protect desk-platform with a required reviewer and main-only deployments before using scripts/identity-bootstrap.sh. This one-time operator script creates the platform identity and delegates restricted role operations. AcrPull covers the new kubelet whose object ID is unknown before creation. The platform identity administers this cluster. Set PLATFORM_CLIENT_ID to the resulting client ID.
 
-After apply grant AcrPull to the kubelet, AcrPush to desk-push, and AKS Cluster User plus namespace-scoped AKS RBAC Writer to desk-deploy for the precreated desk namespace. Run application-cd and inspect Helm history. To recover dispatch rollback with a healthy revision. Destroy requires DESTROY desk-dev and manual approval. Review residual storage, identities, role assignments and costs.
+DESK_CONFIG contains group, region, prefix, state, vm, subscription, tenant, plan, apply, destroy, push and deploy. Use identifiers only. Grant the state users plan, apply and destroy Storage Blob Data Contributor on the private tfstate container during identity setup. Restore those grants if the state account was removed. Never discard an existing workload state blob.
 
-## Platform ownership
+## Create lab
 
-After AKS provisioning, configure desk-platform with main-only protection and required review. Federate the separate desk-platform identity with scripts/trust.sh and set PLATFORM_CLIENT_ID only in that environment. Grant cluster user login and authorized platform permissions for the run. Do not grant cluster-wide administration to desk-deploy. Run Kubernetes platform before CD. The optional ingress input creates a billable LoadBalancer. Disabling the input skips changes to Traefik. It does not uninstall it.
+Dispatch Create lab on main. The foundation job imports tagged storage and its private container into temporary bootstrap state or creates them with Terraform. It retains both across destroys. The workload root uses the remote state. Review the Terraform preview, platform and deployment gates. The platform script applies the versioned namespace and policy files before Helm installs Traefik. Image publishing and the application release follow. The public option is for sample data over HTTP only.
 
-An authorized operator can instead run bash scripts/access.sh GROUP PREFIX ingress from a pinned checkout with a temporary role. Both paths invoke scripts/platform.sh. The namespace manifests are applied before dependent objects. Re-running is supported. Helm owns the application Ingress, never the namespace. The reader Role has no binding until the future agent is reviewed. Network policies require a policy-capable CNI. Test data only, HTTP demo without TLS.
+## Destroy
+
+Dispatch Terraform destroy with DESTROY desk-dev. Inspect the plan and approve the protected job. Terraform removes the cluster, registry, vault and workload assignments. The vault is soft deleted. Check the Azure inventory including the managed node group for leftover disks and IPs. State storage and identity setup are separate. Never run scripts/access.sh for the new workflow because it duplicates Terraform role assignments.
