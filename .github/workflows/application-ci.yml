@@ -8,6 +8,18 @@ permissions:
   contents: read
 # Each job starts with its own runner and sign-in context.
 jobs:
+  mcp:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci --ignore-scripts && npm test
+        working-directory: mcp
+      - run: bash -n tests/mcp.sh && bash -n scripts/foundry-mcp.sh
   # Run the application and produce the learning guide.
   app:
     # Start a clean GitHub-hosted Linux machine.

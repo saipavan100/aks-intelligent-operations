@@ -28,6 +28,8 @@ concurrency:
 env:
   # Point scripts/terraform.sh at the agent root.
   TF_ROOT: infra/agent
+  TF_VAR_mcp_audience: ${{ vars.MCP_API_CLIENT_ID }}
+  TF_VAR_cluster_region: ${{ fromJSON(vars.DESK_CONFIG).region }}
   # Terraform maps this environment variable to var.resource_group.
   TF_VAR_resource_group: ${{ fromJSON(vars.DESK_CONFIG).group }}
   # Build consistent names for the lab resources.

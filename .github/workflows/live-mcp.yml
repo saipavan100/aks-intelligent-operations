@@ -1,0 +1,119 @@
+name: Foundry live MCP
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+  id-token: write
+concurrency:
+  group: desk-dev
+  cancel-in-progress: false
+env:
+  PREFIX: ${{ fromJSON(vars.DESK_CONFIG).prefix }}
+  GROUP: ${{ fromJSON(vars.DESK_CONFIG).group }}
+  TENANT: ${{ fromJSON(vars.DESK_CONFIG).tenant }}
+  HOSTNAME_MCP: ${{ fromJSON(vars.DESK_CONFIG).prefix }}-mcp.${{ fromJSON(vars.DESK_CONFIG).region }}.cloudapp.azure.com
+jobs:
+  # Resolve the current project identity on every rebuild. Only Reader is needed.
+  identity:
+    if: github.ref == 'refs/heads/main' && vars.MCP_API_CLIENT_ID != ''
+    runs-on: ubuntu-latest
+    environment: desk-plan
+    outputs:
+      oid: ${{ steps.lookup.outputs.oid }}
+    steps:
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ fromJSON(vars.DESK_CONFIG).plan }}
+          tenant-id: ${{ env.TENANT }}
+          subscription-id: ${{ fromJSON(vars.DESK_CONFIG).subscription }}
+      - id: lookup
+        run: |
+          scope=$(az group show -n "$GROUP" --query id -o tsv)
+          oid=$(az rest --url "https://management.azure.com$scope/providers/Microsoft.CognitiveServices/accounts/${PREFIX}-foundry/projects/diagnosis?api-version=2025-10-01-preview" --query identity.principalId -o tsv)
+          [[ "$oid" =~ ^[0-9a-f-]{36}$ ]]
+          echo "oid=$oid" >> "$GITHUB_OUTPUT"
+  publish:
+    if: github.ref == 'refs/heads/main' && vars.MCP_API_CLIENT_ID != ''
+    runs-on: ubuntu-latest
+    environment: desk-push
+    outputs:
+      image: ${{ steps.build.outputs.image }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ fromJSON(vars.DESK_CONFIG).push }}
+          tenant-id: ${{ env.TENANT }}
+          subscription-id: ${{ fromJSON(vars.DESK_CONFIG).subscription }}
+      - id: build
+        run: |
+          az acr login -n "${PREFIX}acr"
+          tag="${PREFIX}acr.azurecr.io/desk-mcp:$GITHUB_SHA"
+          docker build -t "$tag" mcp
+          docker push "$tag"
+          echo "image=$(docker inspect --format '{{index .RepoDigests 0}}' "$tag")" >> "$GITHUB_OUTPUT"
+  bridge:
+    needs: [publish, identity]
+    runs-on: ubuntu-latest
+    environment: desk-platform
+    timeout-minutes: 20
+    outputs:
+      count: ${{ steps.check.outputs.count }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: azure/use-kubelogin@v1
+        with:
+          kubelogin-version: v0.2.10
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ vars.PLATFORM_CLIENT_ID }}
+          tenant-id: ${{ env.TENANT }}
+          subscription-id: ${{ fromJSON(vars.DESK_CONFIG).subscription }}
+      - id: check
+        env:
+          IMAGE: ${{ needs.publish.outputs.image }}
+          AUDIENCE: ${{ vars.MCP_API_CLIENT_ID }}
+          PROJECT_OID: ${{ needs.identity.outputs.oid }}
+        run: |
+          set -euo pipefail
+          [[ "$PROJECT_OID" =~ ^[0-9a-f-]{36}$ && "$AUDIENCE" =~ ^[0-9a-f-]{36}$ ]]
+          [[ "$IMAGE" == "${PREFIX}acr.azurecr.io/desk-mcp@sha256:"* ]]
+          export KUBECONFIG="$RUNNER_TEMP/bridge.config"
+          trap 'rm -f "$KUBECONFIG"' EXIT
+          az aks get-credentials -g "$GROUP" -n "${PREFIX}-aks" --file "$KUBECONFIG"
+          kubelogin convert-kubeconfig -l azurecli
+          kubectl apply -f mcp/access.yaml
+          envsubst '$IMAGE $TENANT $PROJECT_OID $AUDIENCE $PREFIX $HOSTNAME_MCP' < mcp/deployment.yaml | kubectl apply -f -
+          kubectl -n desk-mcp rollout status deployment/bridge --timeout=5m
+          # A valid certificate plus 401 proves anonymous callers cannot list tools.
+          for i in {1..60}; do
+            code=$(curl --max-time 5 -s -o /dev/null -w '%{http_code}' -X POST "https://$HOSTNAME_MCP/mcp" || true)
+            if [[ "$code" == 401 ]]; then break; fi
+            sleep 8
+          done
+          [[ "$code" == 401 ]]
+          count=$(kubectl -n desk get pods -o json | jq '[.items[] | select(.status.phase=="Running" and .metadata.deletionTimestamp==null)] | length')
+          echo "count=$count" >> "$GITHUB_OUTPUT"
+  playground:
+    needs: bridge
+    runs-on: ubuntu-latest
+    environment: desk-deploy
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ fromJSON(vars.DESK_CONFIG).deploy }}
+          tenant-id: ${{ env.TENANT }}
+          subscription-id: ${{ fromJSON(vars.DESK_CONFIG).subscription }}
+      - name: Publish the prompt agent and prove a live MCP call
+        env:
+          MODEL: gpt-oss-120b
+          EXPECTED: ${{ needs.bridge.outputs.count }}
+        run: bash scripts/foundry-mcp.sh

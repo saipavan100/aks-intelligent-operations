@@ -1,0 +1,100 @@
+# Render only the variables explicitly named in the deployment workflow.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: tls
+  namespace: desk-mcp
+data:
+  Caddyfile: |
+    {
+      admin off
+      https_port 8443
+      http_port 8081
+    }
+    ${HOSTNAME_MCP} {
+      @mcp path /mcp
+      request_body {
+        max_size 128KB
+      }
+      reverse_proxy @mcp 127.0.0.1:8080
+      respond 404
+    }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: bridge
+  namespace: desk-mcp
+  annotations:
+    service.beta.kubernetes.io/azure-dns-label-name: "${PREFIX}-mcp"
+spec:
+  type: LoadBalancer
+  selector:
+    app: bridge
+  ports:
+    - {name: https, port: 443, targetPort: 8443}
+    - {name: acme, port: 80, targetPort: 8081}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: bridge
+  namespace: desk-mcp
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app: bridge}
+  template:
+    metadata:
+      labels: {app: bridge}
+    spec:
+      serviceAccountName: pod-reader
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        fsGroup: 1000
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: reader
+          image: "${IMAGE}"
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: ["ALL"]}
+          env:
+            - {name: TENANT, value: "${TENANT}"}
+            - {name: AUDIENCE, value: "${AUDIENCE}"}
+            - {name: PROJECT_OID, value: "${PROJECT_OID}"}
+          volumeMounts:
+            - {name: api, mountPath: /var/run/secrets/kubernetes.io/serviceaccount, readOnly: true}
+          resources:
+            requests: {cpu: 25m, memory: 64Mi}
+            limits: {cpu: 300m, memory: 256Mi}
+        # Only the Node container receives a Kubernetes token.
+        - name: tls
+          image: caddy:2.10-alpine
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: ["ALL"]}
+          volumeMounts:
+            - {name: config, mountPath: /etc/caddy}
+            - {name: certs, mountPath: /data}
+            - {name: runtime, mountPath: /config}
+          resources:
+            requests: {cpu: 25m, memory: 32Mi}
+            limits: {cpu: 300m, memory: 128Mi}
+      volumes:
+        - name: config
+          configMap: {name: tls}
+        - name: certs
+          emptyDir: {}
+        - name: runtime
+          emptyDir: {}
+        - name: api
+          projected:
+            sources:
+              - serviceAccountToken: {path: token, expirationSeconds: 3600}
+              - configMap:
+                  name: kube-root-ca.crt
+                  items: [{key: ca.crt, path: ca.crt}]
