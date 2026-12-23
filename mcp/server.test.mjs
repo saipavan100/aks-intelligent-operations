@@ -13,8 +13,8 @@ test('Foundry identity gate and real MCP discovery and calls',async t=>{
     .setProtectedHeader({alg:'RS256'}).sign(privateKey);
   let reads=0;
   const http=server(verifier(tenant,aud,oid,publicKey),async()=>{
-    if (++reads===2) return [];
-    if(reads>2) throw Error('private failure');
+    if (++reads===3) return [];
+    if(reads>3) throw Error('private failure');
     return ['Running','Pending','Running','Running'].map((phase,i)=>({
       metadata:{name:'pod-'+i,deletionTimestamp:i===2?'now':null},spec:{sensitive:'private'},
       status:{phase,conditions:[{type:'Ready',status:i===0?'True':'False'}]}
@@ -30,7 +30,10 @@ test('Foundry identity gate and real MCP discovery and calls',async t=>{
   const client=new Client({name:'test',version:'1'});
   await client.connect(new StreamableHTTPClientTransport(url,{requestInit:{headers:{Authorization:'Bearer '+await sign()}}}));
   t.after(()=>client.close());
-  assert.deepEqual((await client.listTools()).tools.map(x=>x.name),['desk_pods']);
+  assert.deepEqual((await client.listTools()).tools.map(x=>x.name),['desk_pods','desk_pod_status']);
+  const status=name=>client.callTool({name:'desk_pod_status',arguments:{name}});
+  assert.ok((await status('../secrets')).isError);
+  assert.equal(JSON.parse((await status('pod-0')).content[0].text).pod.ready,true);
   const call=()=>client.callTool({name:'desk_pods',arguments:{}});
   const output=(await call()).content[0].text;
   assert.ok(!output.includes('private'));

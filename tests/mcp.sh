@@ -16,7 +16,7 @@ export TENANT=11111111-1111-1111-1111-111111111111 AUDIENCE=22222222-2222-2222-2
 envsubst < mcp/deployment.yaml | sed 's/type: LoadBalancer/type: ClusterIP/;s/sample-mcp.eastus.cloudapp.azure.com/:8081/' | kubectl apply -f -
 kubectl -n desk-mcp rollout status deployment/bridge --timeout=150s
 # Use the production reader inside the pod with its actual projected token and CA.
-actual=$(kubectl -n desk-mcp exec deployment/bridge -c reader -- node --input-type=module -e 'import {pods,snapshot} from "./server.mjs"; console.log(snapshot(await pods()).running)')
+actual=$(kubectl -n desk-mcp exec -i deployment/bridge -c reader -- node --input-type=module < tests/mcp-kind.mjs)
 expected=$(kubectl get pods -n desk -o json | jq '[.items[] | select(.status.phase=="Running" and .metadata.deletionTimestamp==null)] | length')
 [[ "$actual" == "$expected" && "$actual" -gt 0 ]]
 echo "MCP reader matches kubectl: $actual running"

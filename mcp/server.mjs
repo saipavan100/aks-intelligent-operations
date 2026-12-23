@@ -1,6 +1,7 @@
 import { createServer } from 'node:http';
 import { get } from 'node:https';
 import { readFileSync } from 'node:fs';
+import { z } from 'zod';
 import { createRemoteJWKSet, jwtVerify } from 'jose';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
@@ -74,6 +75,18 @@ export function server(authorize, read = pods) {
     }, async () => {
       try { return {content:[{type:'text', text:JSON.stringify(snapshot(await read()))}]}; }
       catch { return {isError:true, content:[{type:'text',text:'Cannot read desk pods'}]}; }
+    });
+    // Filter the same permitted list in memory. The caller cannot supply an API path.
+    mcp.registerTool('desk_pod_status', {
+      description:'Look up a single desk pod by exact name, including readiness and restart count.',
+      inputSchema:{name:z.string().min(1).max(253).regex(/^[a-z0-9][a-z0-9.-]*$/)},
+      annotations:{readOnlyHint:true, destructiveHint:false}
+    }, async ({name}) => {
+      try {
+        const {namespace,observedAt,pods} = snapshot(await read());
+        const pod = pods.find(p=>p.name===name) ?? null;
+        return {content:[{type:'text',text:JSON.stringify({namespace,observedAt,pod})}]};
+      } catch { return {isError:true,content:[{type:'text',text:'Cannot read desk pods'}]}; }
     });
     const transport = new StreamableHTTPServerTransport({sessionIdGenerator:undefined, enableJsonResponse:true});
     res.on('close', () => void mcp.close());
