@@ -6,7 +6,7 @@ root = "https://github.com/saipavan100/aks-intelligent-operations"
 html = Path("docs/story.html").read_text().replace("REPO_URL", root)
 with sync_playwright() as pw:
     browser = pw.chromium.launch(channel="chrome", args=["--no-sandbox"])
-    for run in ["51175552587", "51177345287", "51180859629"]:
+    for run in ["51175552587", "51177345287", "51180859629", "51262519243"]:
         page = browser.new_page(viewport={"width": 1320, "height": 820})
         evidence = '<aside>Open the linked run for the original record. The public preview was unavailable.</aside>'
         try:
@@ -24,7 +24,7 @@ with sync_playwright() as pw:
         except Exception as exc:
             print("Unavailable", run, type(exc).__name__)
         if not evidence.startswith("<img"):
-            local = {"51175552587":"infra/dev/main.tf", "51177345287":".github/workflows/application-cd.yml", "51180859629":".github/workflows/terraform-destroy.yml"}[run]
+            local = {"51175552587":"infra/dev/main.tf", "51177345287":".github/workflows/application-cd.yml", "51180859629":".github/workflows/terraform-destroy.yml","51262519243":".github/workflows/create.yml"}[run]
             import html as esc
             code = Path(local).read_text().splitlines()
             lines = code[-19:] if run != "51180859629" else code[:19]

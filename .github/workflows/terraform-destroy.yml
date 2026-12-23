@@ -1,5 +1,6 @@
 name: Terraform destroy
 on:
+  # A push here checks the destroy plan only. Execution requires manual dispatch.
   push:
     branches: [main]
     paths: ['.github/workflows/terraform-destroy.yml']
