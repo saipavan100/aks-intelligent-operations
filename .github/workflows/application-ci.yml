@@ -21,8 +21,7 @@ jobs:
           name: AKS-Lab
           path: |
             AKS-Lab.pdf
-            open.jpg
-            closed.jpg
+            AKS-Lab.html
       - if: always()
         run: docker compose down
   manifests:

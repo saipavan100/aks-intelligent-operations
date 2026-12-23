@@ -1,0 +1,180 @@
+name: Create lab
+on:
+  workflow_dispatch:
+    inputs:
+      public_demo:
+        description: Enable read-only public HTTP
+        type: boolean
+        default: true
+permissions:
+  contents: read
+  id-token: write
+concurrency:
+  group: desk-dev
+  cancel-in-progress: false
+env:
+  GROUP: ${{ fromJSON(vars.DESK_CONFIG).group }}
+  TF_VAR_resource_group: ${{ fromJSON(vars.DESK_CONFIG).group }}
+  PREFIX: ${{ fromJSON(vars.DESK_CONFIG).prefix }}
+jobs:
+  preview:
+    if: github.ref == 'refs/heads/main' && vars.DESK_CONFIG != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment: desk-plan
+    outputs:
+      fingerprint: ${{ steps.tf.outputs.fingerprint }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.12.2
+          terraform_wrapper: false
+      - id: tf
+        env:
+          ARM_USE_OIDC: 'true'
+          ARM_CLIENT_ID: ${{ fromJSON(vars.DESK_CONFIG).plan }}
+          ARM_TENANT_ID: ${{ fromJSON(vars.DESK_CONFIG).tenant }}
+          ARM_SUBSCRIPTION_ID: ${{ fromJSON(vars.DESK_CONFIG).subscription }}
+          STATE_ACCOUNT: ${{ fromJSON(vars.DESK_CONFIG).state }}
+          TF_VAR_location: ${{ fromJSON(vars.DESK_CONFIG).region }}
+          TF_VAR_vm_size: ${{ fromJSON(vars.DESK_CONFIG).vm }}
+          EXPECTED: ''
+        run: bash scripts/terraform.sh apply preview
+  execute:
+    if: github.ref == 'refs/heads/main' && vars.DESK_CONFIG != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment: desk-apply
+    needs: preview
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.12.2
+          terraform_wrapper: false
+      - id: tf
+        env:
+          ARM_USE_OIDC: 'true'
+          ARM_CLIENT_ID: ${{ fromJSON(vars.DESK_CONFIG).apply }}
+          ARM_TENANT_ID: ${{ fromJSON(vars.DESK_CONFIG).tenant }}
+          ARM_SUBSCRIPTION_ID: ${{ fromJSON(vars.DESK_CONFIG).subscription }}
+          STATE_ACCOUNT: ${{ fromJSON(vars.DESK_CONFIG).state }}
+          TF_VAR_location: ${{ fromJSON(vars.DESK_CONFIG).region }}
+          TF_VAR_vm_size: ${{ fromJSON(vars.DESK_CONFIG).vm }}
+          EXPECTED: ${{ needs.preview.outputs.fingerprint }}
+        run: bash scripts/terraform.sh apply execute
+
+  platform:
+    needs: execute
+    if: github.ref == 'refs/heads/main'
+    environment: desk-platform
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: azure/setup-helm@v4
+        with:
+          version: v3.19.0
+      - uses: azure/use-kubelogin@v1
+        with:
+          kubelogin-version: v0.2.10
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ vars.PLATFORM_CLIENT_ID }}
+          tenant-id: ${{ fromJSON(vars.DESK_CONFIG).tenant }}
+          subscription-id: ${{ fromJSON(vars.DESK_CONFIG).subscription }}
+      - name: Reconcile namespaces and policy
+        env:
+          GROUP: ${{ fromJSON(vars.DESK_CONFIG).group }}
+          PREFIX: ${{ fromJSON(vars.DESK_CONFIG).prefix }}
+          INSTALL: ${{ inputs.public_demo }}
+        run: |
+          set -euo pipefail
+          export KUBECONFIG="$RUNNER_TEMP/platform.config"
+          trap 'rm -f "$KUBECONFIG"' EXIT
+          az aks get-credentials -g "$GROUP" -n "${PREFIX}-aks" --file "$KUBECONFIG"
+          kubelogin convert-kubeconfig -l azurecli
+          for attempt in {1..40}; do
+            if kubectl auth can-i create namespaces --quiet; then break; fi
+            sleep 6
+          done
+          kubectl auth can-i create namespaces --quiet
+          bash scripts/platform.sh "$(if [[ "$INSTALL" == true ]]; then echo ingress; fi)"
+
+  publish:
+    needs: platform
+    if: github.ref == 'refs/heads/main' && vars.DESK_CONFIG != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment: desk-push
+    outputs:
+      frontend: ${{ steps.push.outputs.frontend }}
+      backend: ${{ steps.push.outputs.backend }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: |
+          docker compose -p desk up --build -d
+          bash tests/smoke.sh
+          docker compose -p desk down
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ fromJSON(vars.DESK_CONFIG).push }}
+          tenant-id: ${{ fromJSON(vars.DESK_CONFIG).tenant }}
+          subscription-id: ${{ fromJSON(vars.DESK_CONFIG).subscription }}
+      - id: push
+        run: |
+          set -euo pipefail
+          az acr login -n "${PREFIX}acr" >/dev/null
+          for app in frontend backend; do
+            image="${PREFIX}acr.azurecr.io/$app:$GITHUB_SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+            docker tag "desk-$app" "$image"
+            docker push "$image"
+            ref=$(docker inspect --format '{{index .RepoDigests 0}}' "$image")
+            [[ "$ref" == "${PREFIX}acr.azurecr.io/$app@sha256:"* ]]
+            echo "$app=$ref" >> "$GITHUB_OUTPUT"
+          done
+  deploy:
+    if: github.ref == 'refs/heads/main' && vars.DESK_CONFIG != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    needs: publish
+    environment: desk-deploy
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: azure/setup-helm@v4
+        with:
+          version: v3.19.0
+      - uses: azure/use-kubelogin@v1
+        with:
+          kubelogin-version: v0.2.10
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ fromJSON(vars.DESK_CONFIG).deploy }}
+          tenant-id: ${{ fromJSON(vars.DESK_CONFIG).tenant }}
+          subscription-id: ${{ fromJSON(vars.DESK_CONFIG).subscription }}
+      - env:
+          PUBLIC_DEMO: ${{ inputs.public_demo }}
+          WEB: ${{ needs.publish.outputs.frontend }}
+          API: ${{ needs.publish.outputs.backend }}
+        run: |
+          set -euo pipefail
+          export KUBECONFIG="$RUNNER_TEMP/desk.kubeconfig"
+          trap 'rm -f "$KUBECONFIG"' EXIT
+          az aks get-credentials -g "$GROUP" -n "${PREFIX}-aks" --file "$KUBECONFIG"
+          kubelogin convert-kubeconfig -l azurecli
+          helm upgrade --install desk helm/desk -n desk --set publicDemo="$PUBLIC_DEMO" --atomic --timeout 5m --set-string frontend="$WEB" --set-string backend="$API"
+          kubectl -n desk port-forward svc/frontend 18080:8080 >/dev/null &
+          pid=$!
+          trap 'kill "$pid" || true; rm -f "$KUBECONFIG"' EXIT
+          bash tests/smoke.sh http://127.0.0.1:18080
