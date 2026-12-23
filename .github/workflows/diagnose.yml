@@ -46,6 +46,8 @@ jobs:
       PREFIX: ${{ fromJSON(vars.DESK_CONFIG).prefix }}
       # Pass the choice as data instead of pasting it into the script.
       SCENARIO: ${{ inputs.scenario }}
+      # Name the correct answer so a wrong diagnosis fails the run. Empty means nothing is checked.
+      EXPECTED: ${{ inputs.scenario == 'image-pull' && 'image_pull_failure' || inputs.scenario == 'crash' && 'application_crash' || '' }}
     # The runner executes these tasks in order.
     steps:
       # Download the exact source revision for this run.
@@ -92,7 +94,7 @@ jobs:
       # Ask the agent and show its answer in the run summary.
       - run: |
           set -o pipefail
-          { echo '```'; python agent/diagnose.py --save diagnosis.json; echo '```'; } | tee -a "$GITHUB_STEP_SUMMARY"
+          { echo '```'; python agent/diagnose.py --expect "$EXPECTED" --save diagnosis.json 2>&1; echo '```'; } | tee -a "$GITHUB_STEP_SUMMARY"
       # Repair the backend even if the diagnosis failed.
       - if: always() && inputs.scenario != 'none'
         run: python agent/scenario.py reset

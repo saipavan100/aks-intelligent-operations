@@ -7,7 +7,7 @@ from azure.ai.projects import AIProjectClient
 from azure.identity import DefaultAzureCredential
 
 from cluster import Cluster
-from create_agent import AGENT_NAME
+from create_agent import AGENT_NAME, REPORT_TOOL
 
 # Bounds the cost of a run if the model keeps asking for more evidence.
 MAX_ROUNDS = 8
@@ -25,11 +25,20 @@ def diagnose(openai, cluster):
             tokens["output"] += response.usage.output_tokens
             calls = [item for item in response.output if item.type == "function_call"]
             if not calls:
-                return json.loads(response.output_text), seen, tokens
+                message = f"Use the tools to read the cluster, then call {REPORT_TOOL}."
+                continue
+            # A report sent together with the first reads was written before their results arrived.
+            has_read = bool(seen)
             message = []
             for call in calls:
-                output = cluster.call(call.name, json.loads(call.arguments))
-                seen.append({"tool": call.name, "arguments": call.arguments, "output": output})
+                arguments = json.loads(call.arguments)
+                if call.name == REPORT_TOOL:
+                    if has_read:
+                        return arguments, seen, tokens
+                    output = "error: read the cluster first, starting with list_pods"
+                else:
+                    output = cluster.call(call.name, arguments)
+                    seen.append({"tool": call.name, "arguments": call.arguments, "output": output})
                 message.append({"type": "function_call_output", "call_id": call.call_id, "output": output})
         raise RuntimeError(f"No diagnosis after {MAX_ROUNDS} rounds")
     finally:
@@ -52,6 +61,7 @@ def is_supported(evidence, seen):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--namespace", default="desk")
+    parser.add_argument("--expect", help="fail unless this is the verdict and every quote is found")
     parser.add_argument("--save", help="write the diagnosis and every tool result to this JSON file")
     args = parser.parse_args()
 
@@ -76,6 +86,14 @@ def main():
     if args.save:
         with open(args.save, "w", encoding="utf-8") as file:
             json.dump({"diagnosis": diagnosis, "tool_results": seen, "tokens": tokens}, file, indent=2)
+
+    if args.expect:
+        evidence = diagnosis["evidence"]
+        if diagnosis["verdict"] != args.expect:
+            parser.exit(1, f"FAILED: expected {args.expect}\n")
+        if not evidence or not all(is_supported(item, seen) for item in evidence):
+            parser.exit(1, "FAILED: the evidence is missing or was not found in the cluster output\n")
+        print("PASSED: the verdict and its evidence are correct")
 
 
 if __name__ == "__main__":

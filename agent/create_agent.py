@@ -5,21 +5,21 @@ from azure.ai.projects import AIProjectClient
 from azure.ai.projects.models import (
     FunctionTool,
     PromptAgentDefinition,
-    PromptAgentDefinitionTextOptions,
     Reasoning,
-    TextResponseFormatJsonSchema,
 )
 from azure.identity import DefaultAzureCredential
 
 from cluster import TOOLS
 
 AGENT_NAME = "kubernetes-diagnosis"
+REPORT_TOOL = "report_diagnosis"
 
 INSTRUCTIONS = """\
 You diagnose failures in one Kubernetes namespace. You can only read. You never change anything.
 
 Start with list_pods. For every pod that is not healthy, read its events, and read its logs if a
 container has started. A pod that is waiting to restart keeps its crash output in the previous run.
+When you have the evidence, call report_diagnosis once. Never answer in plain text.
 
 Choose one verdict:
 - image_pull_failure: the container never started because its image could not be downloaded.
@@ -59,6 +59,12 @@ VERDICT = {
     "additionalProperties": False,
 }
 
+REPORT = {
+    "name": REPORT_TOOL,
+    "description": "Give the final diagnosis. Call this only after reading the cluster.",
+    "parameters": VERDICT,
+}
+
 
 def definition(model):
     return PromptAgentDefinition(
@@ -66,10 +72,8 @@ def definition(model):
         instructions=INSTRUCTIONS,
         # Low effort keeps the number of billed reasoning tokens down.
         reasoning=Reasoning(effort="low"),
-        tools=[FunctionTool(**tool, strict=True) for tool in TOOLS],
-        text=PromptAgentDefinitionTextOptions(
-            format=TextResponseFormatJsonSchema(name="diagnosis", schema=VERDICT, strict=True)
-        ),
+        # The answer is a tool too. A fixed text format let the model answer without reading the cluster.
+        tools=[FunctionTool(**tool, strict=True) for tool in [*TOOLS, REPORT]],
     )
 
 
