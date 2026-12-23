@@ -30,6 +30,6 @@ The agent runs in Microsoft Foundry on one low-cost pay-per-token model. It asks
 
 1. Once, as the owner of RG-Lab, run [agent-access.sh](scripts/agent-access.sh) in Azure Cloud Shell. It enables Foundry and lets desk-deploy use agents.
 2. Run the Agent infrastructure workflow. It applies [infra/agent](infra/agent/main.tf), which has its own state, so destroying the cluster leaves the agent in place.
-3. With the lab running, run Diagnose desk. Choose image-pull or crash to break the backend first. The workflow repairs it afterwards.
+3. With the lab running, run Diagnose desk. Choose image-pull or crash to break the backend first. The workflow repairs it afterwards, and fails if the diagnosis is wrong or its evidence is not in the cluster output.
 
 Pod status, events and up to 60 log lines per request are sent to the model. Keep to synthetic data.
