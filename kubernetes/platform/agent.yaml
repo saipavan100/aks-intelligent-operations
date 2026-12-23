@@ -1,0 +1,40 @@
+# Read-only identity for the diagnosis agent.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: diagnosis-agent
+  namespace: desk
+# The agent runs outside the cluster, so no pod needs this token.
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+# List the only things the agent may do.
+kind: Role
+metadata:
+  name: diagnosis-reader
+  namespace: desk
+# Secrets, config maps and every write verb are deliberately absent.
+rules:
+  # Status and events reveal image pull failures.
+  - apiGroups: [""]
+    resources: [pods, events]
+    verbs: [get, list]
+  # Logs reveal application crashes.
+  - apiGroups: [""]
+    resources: [pods/log]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+# Grant the role to the agent identity and nobody else.
+kind: RoleBinding
+metadata:
+  name: diagnosis-reader
+  namespace: desk
+subjects:
+  - kind: ServiceAccount
+    name: diagnosis-agent
+    namespace: desk
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: diagnosis-reader

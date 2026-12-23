@@ -2,8 +2,8 @@
 set -euo pipefail
 # Pass the resource naming prefix into Terraform and suppress interactive hints.
 export TF_VAR_prefix="${PREFIX:?}" TF_IN_AUTOMATION=1
-# Select the workload root, separate from state storage.
-cd infra/dev
+# Select the workload root, separate from state storage. The agent workflow sets TF_ROOT.
+cd "${TF_ROOT:-infra/dev}"
 # Combine this account name with the container and key in main.tf.
 terraform init -input=false -backend-config="storage_account_name=${STATE_ACCOUNT:?}"
 # Reject invalid configuration before contacting resources for a plan.

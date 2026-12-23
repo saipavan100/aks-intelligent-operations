@@ -6,8 +6,8 @@ helm lint helm/desk
 helm template desk helm/desk >/dev/null
 # Require canonical formatting across the Terraform tree.
 terraform fmt -check -recursive infra
-# Validate the foundation and dev roots independently.
-for dir in infra/bootstrap infra/dev; do
+# Validate each root independently.
+for dir in infra/bootstrap infra/dev infra/agent; do
   # Download dependencies without reading Azure state.
   terraform -chdir="$dir" init -backend=false -input=false
   # Check types and references.

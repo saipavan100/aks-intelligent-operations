@@ -31,6 +31,8 @@ curl -fsS "$url/api/incidents" | jq -e 'length>0'
 for method in POST PUT DELETE; do
   test "$(curl -so /dev/null -w '%{http_code}' -X "$method" "$url/api/incidents")" = 403
 done
+# Check the diagnosis agent's access and the failures it will be tested on.
+bash tests/agent.sh
 # Return to the internal revision.
 helm rollback desk 1 -n desk --wait
 # Verify the public route is gone.
