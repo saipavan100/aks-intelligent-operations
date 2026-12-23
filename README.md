@@ -23,3 +23,13 @@ GitHub checks require no Azure credentials. Azure releases require federated Azu
 ## Research question
 
 Can a tool-calling model distinguish a failed image pull from an application crash using only namespace-scoped evidence? Establish a working release and a tested rollback before introducing failures or enabling AI tools.
+
+## Diagnosis agent
+
+The agent runs in Microsoft Foundry on one low-cost pay-per-token model. It asks for evidence through three read-only tools: pod status, pod events and pod logs. [diagnose.py](agent/diagnose.py) runs those tools with kubectl as the diagnosis-agent service account and checks that every quote the agent cites really appears in the cluster output.
+
+1. Once, as the owner of RG-Lab, run [agent-access.sh](scripts/agent-access.sh) in Azure Cloud Shell. It enables Foundry and lets desk-deploy use agents.
+2. Run the Agent infrastructure workflow. It applies [infra/agent](infra/agent/main.tf), which has its own state, so destroying the cluster leaves the agent in place.
+3. With the lab running, run Diagnose desk. Choose image-pull or crash to break the backend first. The workflow repairs it afterwards.
+
+Pod status, events and up to 60 log lines per request are sent to the model. Keep to synthetic data.

@@ -1,0 +1,124 @@
+# Create or remove the Foundry resource, project and model without touching the cluster.
+name: Agent infrastructure
+# Choose the events that start this workflow.
+on:
+  # Expose Run workflow in GitHub Actions.
+  workflow_dispatch:
+    # Collect these choices before a manual run.
+    inputs:
+      # Choose between building and tearing down.
+      action:
+        description: Apply creates or updates. Destroy removes the agent resources.
+        type: choice
+        options: [apply, destroy]
+        default: apply
+# Limit what GitHub lets this workflow request.
+permissions:
+  # Allow checkout without repository write access.
+  contents: read
+  # Let the runner request an OIDC token. Azure checks the identity separately.
+  id-token: write
+# Coordinate jobs with other workflows that use the same group.
+concurrency:
+  # Share one queue for changes to the dev lab.
+  group: desk-dev
+  # Let an active run finish before starting another.
+  cancel-in-progress: false
+# Make these values available within this scope.
+env:
+  # Point scripts/terraform.sh at the agent root.
+  TF_ROOT: infra/agent
+  # Terraform maps this environment variable to var.resource_group.
+  TF_VAR_resource_group: ${{ fromJSON(vars.DESK_CONFIG).group }}
+  # Build consistent names for the lab resources.
+  PREFIX: ${{ fromJSON(vars.DESK_CONFIG).prefix }}
+  # Tell Terraform to request a GitHub OIDC token directly.
+  ARM_USE_OIDC: 'true'
+  # Identify the directory that issued the managed identity.
+  ARM_TENANT_ID: ${{ fromJSON(vars.DESK_CONFIG).tenant }}
+  # Tell the AzureRM provider which subscription to target.
+  ARM_SUBSCRIPTION_ID: ${{ fromJSON(vars.DESK_CONFIG).subscription }}
+  # Locate the backend account holding agent.tfstate.
+  STATE_ACCOUNT: ${{ fromJSON(vars.DESK_CONFIG).state }}
+# Each job starts with its own runner and sign-in context.
+jobs:
+  # Calculate changes without applying them.
+  preview:
+    # Only use configured runs on main.
+    if: github.ref == 'refs/heads/main' && vars.DESK_CONFIG != ''
+    # Start a clean GitHub-hosted Linux machine.
+    runs-on: ubuntu-latest
+    # Bound the time spent waiting for cloud operations.
+    timeout-minutes: 15
+    # Use the read-oriented planning identity with blob lease access.
+    environment: desk-plan
+    # Pass selected results across isolated runners.
+    outputs:
+      # Share a checksum of the proposed changes instead of uploading the plan.
+      fingerprint: ${{ steps.tf.outputs.fingerprint }}
+    # The runner executes these tasks in order.
+    steps:
+      # Download the exact source revision for this run.
+      - uses: actions/checkout@v4
+        # Supply inputs to the preceding action.
+        with:
+          # Remove the checkout token from local Git configuration.
+          persist-credentials: false
+      # Install the Terraform command line.
+      - uses: hashicorp/setup-terraform@v3
+        # Supply inputs to the preceding action.
+        with:
+          # Pin the version used to parse and plan the project.
+          terraform_version: 1.12.2
+          # Use native Terraform output for the shell scripts.
+          terraform_wrapper: false
+      # Reference this step when exporting its checksum.
+      - id: tf
+        # Make these values available within this scope.
+        env:
+          # Pass the choice as data instead of pasting it into the script.
+          ACTION: ${{ inputs.action }}
+          # Use the planning identity for both backend and provider.
+          ARM_CLIENT_ID: ${{ fromJSON(vars.DESK_CONFIG).plan }}
+          # The first plan creates the reference checksum.
+          EXPECTED: ''
+        # Calculate the plan and publish its fingerprint.
+        run: bash scripts/terraform.sh "$ACTION" preview
+  # Recompute changes under the identity allowed to act.
+  execute:
+    # Require a successful plan before requesting execution.
+    needs: preview
+    # Start a clean GitHub-hosted Linux machine.
+    runs-on: ubuntu-latest
+    # Bound the time spent waiting for cloud operations.
+    timeout-minutes: 30
+    # Require the environment trusted by the writer for this action.
+    environment: ${{ inputs.action == 'destroy' && 'desk-destroy' || 'desk-apply' }}
+    # The runner executes these tasks in order.
+    steps:
+      # Download the exact source revision for this run.
+      - uses: actions/checkout@v4
+        # Supply inputs to the preceding action.
+        with:
+          # Remove the checkout token from local Git configuration.
+          persist-credentials: false
+      # Install the Terraform command line.
+      - uses: hashicorp/setup-terraform@v3
+        # Supply inputs to the preceding action.
+        with:
+          # Pin the version used to parse and plan the project.
+          terraform_version: 1.12.2
+          # Use native Terraform output for the shell scripts.
+          terraform_wrapper: false
+      # Reference this step when exporting its checksum.
+      - id: tf
+        # Make these values available within this scope.
+        env:
+          # Pass the choice as data instead of pasting it into the script.
+          ACTION: ${{ inputs.action }}
+          # Match the identity to the environment above.
+          ARM_CLIENT_ID: ${{ inputs.action == 'destroy' && fromJSON(vars.DESK_CONFIG).destroy || fromJSON(vars.DESK_CONFIG).apply }}
+          # Require the same managed changes as the reviewed preview.
+          EXPECTED: ${{ needs.preview.outputs.fingerprint }}
+        # Act only on the freshly generated matching plan.
+        run: bash scripts/terraform.sh "$ACTION" execute

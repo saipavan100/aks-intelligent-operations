@@ -12,3 +12,5 @@ resources:
   - network.yaml
   # Define a reusable read role.
   - rbac.yaml
+  # Let the diagnosis agent read pods, events and logs.
+  - agent.yaml
