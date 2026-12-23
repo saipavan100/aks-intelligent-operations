@@ -1,59 +1,84 @@
+# Render one Service and Deployment pair per component.
 {{- range $name := list "backend" "frontend" }}
 ---
 apiVersion: v1
+# Give changing pods a stable DNS name.
 kind: Service
 metadata:
   name: {{ $name }}
 spec:
+  # Route traffic to pods with this component label.
   selector:
     app: {{ $name }}
   ports:
+    # Expose the same internal service port for both components.
     - port: 8080
+      # Resolve the port named http on each pod.
       targetPort: http
 ---
 apiVersion: apps/v1
+# Keep the desired number of pods running.
 kind: Deployment
 metadata:
   name: {{ $name }}
 spec:
+  # One replica saves resources but has no spare copy.
   replicas: 1
   selector:
+    # Match only the pods created from this template.
     matchLabels:
       app: {{ $name }}
+  # Describe the pod that will be replaced on a rollout.
   template:
     metadata:
       labels:
+        # This label joins pods to their Service and Deployment.
         app: {{ $name }}
     spec:
+      # Neither container requires access to the Kubernetes API.
       automountServiceAccountToken: false
       securityContext:
+        # Reject root execution.
         runAsNonRoot: true
         seccompProfile:
+          # Use the container runtime syscall filter.
           type: RuntimeDefault
       containers:
         - name: {{ $name }}
+          # Look up the image in the top-level values using the loop name.
           image: {{ index $.Values $name | quote }}
           securityContext:
+            # Use the non-root account appropriate to each image.
             runAsUser: {{ if eq $name "frontend" }}101{{ else }}1654{{ end }}
+            # Prevent processes from acquiring extra privileges.
             allowPrivilegeEscalation: false
             capabilities:
+              # Remove the default Linux capabilities.
               drop: ["ALL"]
           ports:
             - name: http
+              # Name the internal HTTP listener for the Service and probes.
               containerPort: 8080
+          # Keep a pod out of normal Service traffic until it is ready.
           readinessProbe:
             httpGet:
+              # Test the UI root or the API dependency check.
               path: {{ if eq $name "frontend" }}/{{ else }}/health/ready{{ end }}
               port: http
+          # Repeated failures here cause a container restart.
           livenessProbe:
             httpGet:
+              # Keep process health independent from database readiness.
               path: {{ if eq $name "frontend" }}/{{ else }}/health/live{{ end }}
               port: http
+            # Give the application time to start.
             initialDelaySeconds: 20
           resources:
+            # The scheduler uses these values when placing the pod.
             requests:
               cpu: 50m
               memory: 64Mi
+            # Set runtime ceilings for CPU and memory.
             limits:
               cpu: 500m
               memory: 384Mi

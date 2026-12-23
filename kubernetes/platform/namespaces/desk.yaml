@@ -1,8 +1,16 @@
+# Namespaces are part of the core API.
 apiVersion: v1
+# Create a cluster-level boundary for namespaced objects.
 kind: Namespace
+# Identify the boundary and attach searchable labels.
 metadata:
+  # Keep the workload separate from its controller.
   name: desk
+  # Attach ownership information for queries.
   labels:
+    # Mark this namespace as development.
     environment: dev
+    # Group the three namespaces under one project.
     app.kubernetes.io/part-of: aks-intelligent-operations
+    # Record the platform as owner independently of Helm releases.
     app.kubernetes.io/managed-by: desk-platform

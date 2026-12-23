@@ -1,43 +1,86 @@
+# Inspect the infrastructure changes without executing them.
 name: Terraform plan
+# Choose the events that start this workflow.
 on:
+  # Also check this workflow when its own file changes.
   push:
+    # Only trigger this push check on main.
     branches: [main]
+    # Run a plan automatically for edits to this workflow.
     paths: ['.github/workflows/terraform-plan.yml']
+  # Expose Run workflow in GitHub Actions.
   workflow_dispatch:
+# Limit what GitHub lets this workflow request.
 permissions:
+  # Allow checkout without repository write access.
   contents: read
+  # Let the runner request an OIDC token. Azure checks the identity separately.
   id-token: write
+# Coordinate jobs with other workflows that use the same group.
 concurrency:
+  # Share one queue for changes to the dev lab.
   group: desk-dev
+  # Let an active run finish before starting another.
   cancel-in-progress: false
+# Make these values available within this scope.
 env:
+  # Read the Azure resource group from the JSON configuration.
   GROUP: ${{ fromJSON(vars.DESK_CONFIG).group }}
+  # Terraform maps this environment variable to var.resource_group.
   TF_VAR_resource_group: ${{ fromJSON(vars.DESK_CONFIG).group }}
+  # Build consistent names for the cluster and registry.
   PREFIX: ${{ fromJSON(vars.DESK_CONFIG).prefix }}
+# Each job starts with its own runner and sign-in context.
 jobs:
+  # Calculate changes without applying them.
   preview:
+    # Only use configured runs on main.
     if: github.ref == 'refs/heads/main' && vars.DESK_CONFIG != ''
+    # Start a clean GitHub-hosted Linux machine.
     runs-on: ubuntu-latest
+    # Bound the time spent waiting for cloud operations.
     timeout-minutes: 45
+    # Use the read-oriented planning identity with blob lease access.
     environment: desk-plan
+    # Pass selected results across isolated runners.
     outputs:
+      # Share a checksum of the proposed changes instead of uploading the plan.
       fingerprint: ${{ steps.tf.outputs.fingerprint }}
+    # The runner executes these tasks in order.
     steps:
+      # Download the exact source revision for this run.
       - uses: actions/checkout@v4
+        # Supply inputs to the preceding action.
         with:
+          # Remove the checkout token from local Git configuration.
           persist-credentials: false
+      # Install the Terraform command line.
       - uses: hashicorp/setup-terraform@v3
+        # Supply inputs to the preceding action.
         with:
+          # Pin the version used to parse and plan the project.
           terraform_version: 1.12.2
+          # Use native Terraform output for the shell scripts.
           terraform_wrapper: false
+      # Reference this step when exporting its checksum.
       - id: tf
+        # Make these values available within this scope.
         env:
+          # Tell Terraform to request a GitHub OIDC token directly.
           ARM_USE_OIDC: 'true'
+          # Use the planning identity for both backend and provider.
           ARM_CLIENT_ID: ${{ fromJSON(vars.DESK_CONFIG).plan }}
+          # Identify the directory that issued the managed identity.
           ARM_TENANT_ID: ${{ fromJSON(vars.DESK_CONFIG).tenant }}
+          # Tell the AzureRM provider which subscription to target.
           ARM_SUBSCRIPTION_ID: ${{ fromJSON(vars.DESK_CONFIG).subscription }}
+          # Locate the backend account holding dev.tfstate.
           STATE_ACCOUNT: ${{ fromJSON(vars.DESK_CONFIG).state }}
+          # Choose the Azure region for Terraform resources.
           TF_VAR_location: ${{ fromJSON(vars.DESK_CONFIG).region }}
+          # Supply the VM size for the AKS worker pool.
           TF_VAR_vm_size: ${{ fromJSON(vars.DESK_CONFIG).vm }}
+          # The first plan creates the reference checksum.
           EXPECTED: ''
+        # Read current state and calculate the proposed changes.
         run: bash scripts/terraform.sh plan preview

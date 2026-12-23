@@ -1,12 +1,16 @@
 apiVersion: rbac.authorization.k8s.io/v1
+# Define namespaced permissions. A binding is still needed to grant them.
 kind: Role
 metadata:
   name: incident-reader
   namespace: desk
+# Limit access to the listed resources and read operations.
 rules:
+  # The empty group represents core Kubernetes objects.
   - apiGroups: [""]
     resources: [pods, events, services]
     verbs: [get, list]
+  # Read workload controllers through the apps group.
   - apiGroups: [apps]
     resources: [deployments]
     verbs: [get, list]

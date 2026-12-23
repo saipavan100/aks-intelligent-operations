@@ -1,47 +1,94 @@
+# Update shared Kubernetes resources independently.
 name: Kubernetes platform
+# Choose the events that start this workflow.
 on:
+  # Expose Run workflow in GitHub Actions.
   workflow_dispatch:
+    # Collect these choices before a manual run.
     inputs:
+      # Choose whether to reconcile the ingress controller too.
       ingress:
+        # Installing the public load balancer can incur charges.
         description: Install or upgrade the Traefik public load balancer
+        # Show a checkbox with true or false values.
         type: boolean
+        # Leave this optional feature off unless selected.
         default: false
+# Limit what GitHub lets this workflow request.
 permissions:
+  # Allow checkout without repository write access.
   contents: read
+  # Let the runner request an OIDC token. Azure checks the identity separately.
   id-token: write
+# Coordinate jobs with other workflows that use the same group.
 concurrency:
+  # Share one queue for changes to the dev lab.
   group: desk-dev
+  # Let an active run finish before starting another.
   cancel-in-progress: false
+# Each job starts with its own runner and sign-in context.
 jobs:
+  # Reconcile cluster-wide resources before deploying the workload.
   platform:
+    # Restrict this privileged job to main.
     if: github.ref == 'refs/heads/main'
+    # Use the protected cluster administrator environment.
     environment: desk-platform
+    # Start a clean GitHub-hosted Linux machine.
     runs-on: ubuntu-latest
+    # Limit the time available to configure the cluster.
     timeout-minutes: 15
+    # The runner executes these tasks in order.
     steps:
+      # Download the exact source revision for this run.
       - uses: actions/checkout@v4
+        # Supply inputs to the preceding action.
         with:
+          # Remove the checkout token from local Git configuration.
           persist-credentials: false
+      # Install the client that renders and manages releases.
       - uses: azure/setup-helm@v4
+        # Supply inputs to the preceding action.
         with:
+          # Pin Helm to the version used by this lab.
           version: v3.19.0
+      # Install the Entra authentication helper for kubectl.
       - uses: azure/use-kubelogin@v1
+        # Supply inputs to the preceding action.
         with:
+          # Keep the authentication helper version predictable.
           kubelogin-version: v0.2.10
+      # Exchange GitHub proof for an Azure CLI session.
       - uses: azure/login@v2
+        # Supply inputs to the preceding action.
         with:
+          # Read the client ID from the platform environment.
           client-id: ${{ vars.PLATFORM_CLIENT_ID }}
+          # Choose the Entra directory that validates the token.
           tenant-id: ${{ fromJSON(vars.DESK_CONFIG).tenant }}
+          # Set the subscription where Azure CLI commands operate.
           subscription-id: ${{ fromJSON(vars.DESK_CONFIG).subscription }}
+      # Apply the checked-in Kubernetes configuration.
       - name: Reconcile namespaces and policy
+        # Make these values available within this scope.
         env:
+          # Read the Azure resource group from the JSON configuration.
           GROUP: ${{ fromJSON(vars.DESK_CONFIG).group }}
+          # Build consistent names for the cluster and registry.
           PREFIX: ${{ fromJSON(vars.DESK_CONFIG).prefix }}
+          # Forward the controller choice to the platform script.
           INSTALL: ${{ inputs.ingress }}
+        # Execute this multiline script in one shell.
         run: |
+          # Stop on errors, unset variables or failed pipeline commands.
           set -euo pipefail
+          # Separate the platform connection file from other credentials.
           export KUBECONFIG="$RUNNER_TEMP/platform.config"
+          # Remove that connection file even when a command fails.
           trap 'rm -f "$KUBECONFIG"' EXIT
+          # Fetch a user connection profile for this AKS cluster.
           az aks get-credentials -g "$GROUP" -n "${PREFIX}-aks" --file "$KUBECONFIG"
+          # Ask the helper to reuse the Azure CLI login.
           kubelogin convert-kubeconfig -l azurecli
+          # Run the repository script with ingress enabled only when requested.
           bash scripts/platform.sh "$(if [[ "$INSTALL" == true ]]; then echo ingress; fi)"

@@ -1,55 +1,108 @@
+# Restore a known Helm revision without replacing AKS.
 name: Rollback desk
+# Choose the events that start this workflow.
 on:
+  # Expose Run workflow in GitHub Actions.
   workflow_dispatch:
+    # Collect these choices before a manual run.
     inputs:
+      # Select a revision from the release history.
       revision:
+        # Explain which number the operator should enter.
         description: Healthy Helm revision number
+        # Require an explicit value before starting.
         required: true
+        # Keep the operator input as text for validation.
         type: string
+# Limit what GitHub lets this workflow request.
 permissions:
+  # Allow checkout without repository write access.
   contents: read
+  # Let the runner request an OIDC token. Azure checks the identity separately.
   id-token: write
+# Coordinate jobs with other workflows that use the same group.
 concurrency:
+  # Share one queue for changes to the dev lab.
   group: desk-dev
+  # Let an active run finish before starting another.
   cancel-in-progress: false
+# Make these values available within this scope.
 env:
+  # Read the Azure resource group from the JSON configuration.
   GROUP: ${{ fromJSON(vars.DESK_CONFIG).group }}
+  # Terraform maps this environment variable to var.resource_group.
   TF_VAR_resource_group: ${{ fromJSON(vars.DESK_CONFIG).group }}
+  # Build consistent names for the cluster and registry.
   PREFIX: ${{ fromJSON(vars.DESK_CONFIG).prefix }}
+# Each job starts with its own runner and sign-in context.
 jobs:
 
+  # Update the desk release inside its existing namespace.
   deploy:
+    # Only use configured runs on main.
     if: github.ref == 'refs/heads/main' && vars.DESK_CONFIG != ''
+    # Start a clean GitHub-hosted Linux machine.
     runs-on: ubuntu-latest
+    # Bound the time spent waiting for cloud operations.
     timeout-minutes: 45
 
+    # Use the identity allowed to write only inside desk on AKS.
     environment: desk-deploy
+    # The runner executes these tasks in order.
     steps:
+      # Download the exact source revision for this run.
       - uses: actions/checkout@v4
+        # Supply inputs to the preceding action.
         with:
+          # Remove the checkout token from local Git configuration.
           persist-credentials: false
+      # Install the client that renders and manages releases.
       - uses: azure/setup-helm@v4
+        # Supply inputs to the preceding action.
         with:
+          # Pin Helm to the version used by this lab.
           version: v3.19.0
+      # Install the Entra authentication helper for kubectl.
       - uses: azure/use-kubelogin@v1
+        # Supply inputs to the preceding action.
         with:
+          # Keep the authentication helper version predictable.
           kubelogin-version: v0.2.10
+      # Exchange GitHub proof for an Azure CLI session.
       - uses: azure/login@v2
+        # Supply inputs to the preceding action.
         with:
+          # Select the application release identity.
           client-id: ${{ fromJSON(vars.DESK_CONFIG).deploy }}
+          # Choose the Entra directory that validates the token.
           tenant-id: ${{ fromJSON(vars.DESK_CONFIG).tenant }}
+          # Set the subscription where Azure CLI commands operate.
           subscription-id: ${{ fromJSON(vars.DESK_CONFIG).subscription }}
+      # Make these values available within this scope.
       - env:
+          # Pass untrusted input through the environment instead of shell interpolation.
           REVISION: ${{ inputs.revision }}
+        # Execute this multiline script in one shell.
         run: |
+          # Stop on errors, unset variables or failed pipeline commands.
           set -euo pipefail
+          # Keep cluster connection settings on the temporary runner.
           export KUBECONFIG="$RUNNER_TEMP/desk.kubeconfig"
+          # Remove that connection file even when a command fails.
           trap 'rm -f "$KUBECONFIG"' EXIT
+          # Fetch a user connection profile for this AKS cluster.
           az aks get-credentials -g "$GROUP" -n "${PREFIX}-aks" --file "$KUBECONFIG"
+          # Ask the helper to reuse the Azure CLI login.
           kubelogin convert-kubeconfig -l azurecli
+          # Allow positive revision numbers only.
           [[ "$REVISION" =~ ^[1-9][0-9]*$ ]]
+          # Wait for the chosen revision to become ready.
           helm rollback desk "$REVISION" -n desk --wait --timeout 5m
+          # Open a temporary internal path for write tests without public write access.
           kubectl -n desk port-forward svc/frontend 18080:8080 >/dev/null &
+          # Remember the background tunnel process.
           pid=$!
+          # Close the tunnel and remove the connection file on exit.
           trap 'kill "$pid" || true; rm -f "$KUBECONFIG"' EXIT
+          # Exercise the deployed service through the private tunnel.
           bash tests/smoke.sh http://127.0.0.1:18080

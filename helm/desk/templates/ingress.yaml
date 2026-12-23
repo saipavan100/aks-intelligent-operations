@@ -1,29 +1,39 @@
+# An internal release omits both public routing objects.
 {{- if .Values.publicDemo }}
 apiVersion: v1
+# Add a second path to the same frontend pods.
 kind: Service
 metadata:
   name: desk-readonly
 spec:
   selector:
+    # Select the existing web pods.
     app: frontend
   ports:
+    # Offer HTTP to the ingress controller.
     - port: 80
+      # Route to the read-only listener, away from the internal write path.
       targetPort: 8081
 ---
 apiVersion: networking.k8s.io/v1
+# Describe a route that the already installed controller will implement.
 kind: Ingress
 metadata:
   name: desk
 spec:
+  # Only Traefik should pick up this route.
   ingressClassName: traefik
   rules:
     - http:
         paths:
+          # Accept paths under the site root.
           - path: /
             pathType: Prefix
             backend:
               service:
+                # Use the restricted Service above.
                 name: desk-readonly
                 port:
+                  # Address its Service port rather than the pod port.
                   number: 80
 {{ end }}

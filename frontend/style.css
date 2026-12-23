@@ -1,3 +1,4 @@
+/* Keep the dashboard readable on narrow screens. Long incident titles can wrap. */
 body{background:#101721;color:#eef5fc;font:16px system-ui;margin:6vh auto;padding:0 5vw;max-width:880px}
 header,section,form,main>div{display:flex;gap:14px;align-items:center;justify-content:space-between;flex-wrap:wrap}
 header,b{color:#68e5c0;letter-spacing:.08em}h1{font-size:clamp(34px,6vw,56px);margin-bottom:0}

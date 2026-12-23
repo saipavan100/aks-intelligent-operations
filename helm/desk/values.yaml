@@ -1,4 +1,6 @@
+# CI replaces these image references with registry digests at release time.
 frontend: example.invalid/frontend:dev
 backend: example.invalid/backend:dev
 
+# Only render ingress.yaml when explicitly enabled.
 publicDemo: false

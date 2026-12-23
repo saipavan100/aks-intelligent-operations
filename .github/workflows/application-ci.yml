@@ -1,53 +1,103 @@
+# Test changes without provisioning Azure resources.
 name: Verify lab
+# Check pushed commits and proposed pull requests.
 on: [push, pull_request]
+# Limit what GitHub lets this workflow request.
 permissions:
+  # Allow checkout without repository write access.
   contents: read
+# Each job starts with its own runner and sign-in context.
 jobs:
+  # Run the application and produce the learning guide.
   app:
+    # Start a clean GitHub-hosted Linux machine.
     runs-on: ubuntu-latest
+    # Cap the local build and documentation job.
     timeout-minutes: 12
+    # The runner executes these tasks in order.
     steps:
+      # Download the exact source revision for this run.
       - uses: actions/checkout@v4
+        # Supply inputs to the preceding action.
         with:
+          # Remove the checkout token from local Git configuration.
           persist-credentials: false
+      # Build and start the Compose services in the background.
       - run: docker compose up -d --build
+      # Verify a complete incident lifecycle locally.
       - run: bash tests/smoke.sh
-      - name: Capture dashboard and build field notes
+      # Render the learning guide in a browser.
+      - name: Print the illustrated AKS guide
+        # Execute this multiline script in one shell.
         run: |
+          # Install the Python browser automation package.
           pip install playwright
+          # Check the page layout and print the guide.
           python docs/capture.py
+      # Attach the two files to this Actions run.
       - uses: actions/upload-artifact@v4
+        # Supply inputs to the preceding action.
         with:
+          # Use this name for the download archive.
           name: AKS-Lab
+          # Include both formats below in the archive.
           path: |
             AKS-Lab.pdf
             AKS-Lab.html
+      # Attempt cleanup even if a preceding step fails.
       - if: always()
+        # Stop the Compose project on this runner.
         run: docker compose down
+  # Check infrastructure syntax and templates without an Azure login.
   manifests:
+    # Start a clean GitHub-hosted Linux machine.
     runs-on: ubuntu-latest
+    # Limit static validation time.
     timeout-minutes: 8
+    # The runner executes these tasks in order.
     steps:
+      # Download the exact source revision for this run.
       - uses: actions/checkout@v4
+        # Supply inputs to the preceding action.
         with:
+          # Remove the checkout token from local Git configuration.
           persist-credentials: false
+      # Install the Terraform command line.
       - uses: hashicorp/setup-terraform@v3
+        # Supply inputs to the preceding action.
         with:
+          # Pin the version used to parse and plan the project.
           terraform_version: 1.12.2
+      # Lint Helm and validate both Terraform roots without remote state.
       - run: bash tests/validate.sh
+      # Check the automation code itself.
       - name: Validate workflows and shell scripts
+        # Execute this multiline script in one shell.
         run: |
+          # Parse Bash scripts without executing their commands.
           for file in scripts/*.sh; do bash -n "$file"; done
+          # Mount the checkout read-only and inspect workflow syntax with actionlint.
           docker run --rm -v "$PWD:/repo:ro" -w /repo rhysd/actionlint:1.7.7 -shellcheck=""
 
+  # Use a disposable Kubernetes cluster for integration testing.
   cluster:
+    # Start a clean GitHub-hosted Linux machine.
     runs-on: ubuntu-latest
+    # Limit the time available to configure the cluster.
     timeout-minutes: 15
+    # The runner executes these tasks in order.
     steps:
+      # Download the exact source revision for this run.
       - uses: actions/checkout@v4
+        # Supply inputs to the preceding action.
         with:
+          # Remove the checkout token from local Git configuration.
           persist-credentials: false
+      # Install the client that renders and manages releases.
       - uses: azure/setup-helm@v4
+        # Supply inputs to the preceding action.
         with:
+          # Pin Helm to the version used by this lab.
           version: v3.19.0
+      # Exercise Kubernetes resources, routing and rollback locally.
       - run: bash tests/cluster.sh

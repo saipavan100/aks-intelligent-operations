@@ -1,4 +1,6 @@
+# Use the Helm 3 chart format.
 apiVersion: v2
 name: desk
+# Track chart releases independently of image versions.
 version: 0.1.0
 description: Internal incident desk for a dedicated development namespace

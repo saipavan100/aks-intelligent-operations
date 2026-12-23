@@ -1,10 +1,15 @@
+# Create a named route class for the controller.
 ingressClass:
   name: traefik
+  # Do not capture unrelated unclassified routes.
   isDefaultClass: false
 providers:
+  # Use standard Ingress objects instead of custom Traefik routes.
   kubernetesCRD:
     enabled: false
   kubernetesIngress:
+    # Watch the application namespace for routes.
     namespaces: [desk]
 deployment:
+  # Run one controller replica for this lab.
   replicas: 1

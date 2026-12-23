@@ -4,7 +4,7 @@ Use a dedicated RG-Lab and the existing main-only GitHub environments. Review ch
 
 ## Identity setup
 
-Keep the existing five managed identities and OIDC trust. For a new lab, review scripts/trust.sh and its repository-specific subject. Protect desk-platform with a required reviewer and main-only deployments before using scripts/identity-bootstrap.sh. This one-time operator script creates the platform identity and delegates restricted role operations. AcrPull covers the new kubelet whose object ID is unknown before creation. The platform identity administers this cluster. Set PLATFORM_CLIENT_ID to the resulting client ID.
+The lab has six GitHub identities including desk-platform. Preserve them and their OIDC trust. For a new lab, review scripts/trust.sh and its repository-specific subject. Protect desk-platform with a required reviewer and main-only deployments before using scripts/identity-bootstrap.sh. This one-time operator script creates the platform identity and delegates restricted role operations. AcrPull covers the new kubelet whose object ID is unknown before creation. The platform identity administers this cluster. Set PLATFORM_CLIENT_ID to the resulting client ID.
 
 DESK_CONFIG contains group, region, prefix, state, vm, subscription, tenant, plan, apply, destroy, push and deploy. Use identifiers only. Grant the state users plan, apply and destroy Storage Blob Data Contributor on the private tfstate container during identity setup. Restore those grants if the state account was removed. Never discard an existing workload state blob.
 

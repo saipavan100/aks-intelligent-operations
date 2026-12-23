@@ -1,17 +1,25 @@
 apiVersion: v1
+# Cap aggregate resource consumption across desk.
 kind: ResourceQuota
 metadata:
   name: desk-budget
   namespace: desk
 spec:
+  # Reject creations that would exceed these totals.
   hard:
+    # Allow at most eight pods subject to this quota.
     pods: "8"
+    # Total reserved CPU is capped at one core.
     requests.cpu: "1"
+    # Limit total scheduler memory requests.
     requests.memory: 2Gi
+    # Cap the sum of CPU ceilings.
     limits.cpu: "3"
+    # Cap the sum of memory ceilings.
     limits.memory: 4Gi
 ---
 apiVersion: v1
+# Supply defaults for containers that omit resource settings.
 kind: LimitRange
 metadata:
   name: container-defaults
@@ -19,9 +27,15 @@ metadata:
 spec:
   limits:
     - type: Container
+      # Use these reservations for scheduling.
       defaultRequest:
+        # 50 millicores means one twentieth of a CPU.
         cpu: 50m
+        # Reserve 64 mebibytes.
         memory: 64Mi
+      # Apply these default runtime ceilings.
       default:
+        # Throttle CPU above half a core.
         cpu: 500m
+        # Memory pressure above this limit can lead to termination.
         memory: 384Mi

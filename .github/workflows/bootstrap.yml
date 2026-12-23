@@ -1,37 +1,74 @@
+# Prepare state storage separately from the workload.
 name: Bootstrap state
+# Choose the events that start this workflow.
 on:
+  # Expose Run workflow in GitHub Actions.
   workflow_dispatch:
+# Limit what GitHub lets this workflow request.
 permissions:
+  # Allow checkout without repository write access.
   contents: read
+  # Let the runner request an OIDC token. Azure checks the identity separately.
   id-token: write
+# Coordinate jobs with other workflows that use the same group.
 concurrency:
+  # Share one queue for changes to the dev lab.
   group: desk-dev
+  # Let an active run finish before starting another.
   cancel-in-progress: false
+# Make these values available within this scope.
 env:
+  # Read the Azure resource group from the JSON configuration.
   GROUP: ${{ fromJSON(vars.DESK_CONFIG).group }}
+  # Terraform maps this environment variable to var.resource_group.
   TF_VAR_resource_group: ${{ fromJSON(vars.DESK_CONFIG).group }}
+  # Build consistent names for the cluster and registry.
   PREFIX: ${{ fromJSON(vars.DESK_CONFIG).prefix }}
+# Each job starts with its own runner and sign-in context.
 jobs:
+  # Create or adopt the storage that keeps Terraform inventory.
   foundation:
+    # Only use configured runs on main.
     if: github.ref == 'refs/heads/main' && vars.DESK_CONFIG != ''
+    # Require the environment trusted by the infrastructure writer.
     environment: desk-apply
+    # Start a clean GitHub-hosted Linux machine.
     runs-on: ubuntu-latest
+    # The runner executes these tasks in order.
     steps:
+      # Download the exact source revision for this run.
       - uses: actions/checkout@v4
+        # Supply inputs to the preceding action.
         with:
+          # Remove the checkout token from local Git configuration.
           persist-credentials: false
+      # Install the Terraform command line.
       - uses: hashicorp/setup-terraform@v3
+        # Supply inputs to the preceding action.
         with:
+          # Pin the version used to parse and plan the project.
           terraform_version: 1.12.2
+          # Use native Terraform output for the shell scripts.
           terraform_wrapper: false
+      # Exchange GitHub proof for an Azure CLI session.
       - uses: azure/login@v2
+        # Supply inputs to the preceding action.
         with:
+          # Select the identity that manages the foundation.
           client-id: ${{ fromJSON(vars.DESK_CONFIG).apply }}
+          # Choose the Entra directory that validates the token.
           tenant-id: ${{ fromJSON(vars.DESK_CONFIG).tenant }}
+          # Set the subscription where Azure CLI commands operate.
           subscription-id: ${{ fromJSON(vars.DESK_CONFIG).subscription }}
+      # Bring the state account and container in line with Terraform.
       - name: Reconcile the state account and container
+        # Make these values available within this scope.
         env:
+          # Supply the storage account name to the foundation root.
           TF_VAR_storage_name: ${{ fromJSON(vars.DESK_CONFIG).state }}
+          # Choose the Azure region for Terraform resources.
           TF_VAR_location: ${{ fromJSON(vars.DESK_CONFIG).region }}
+          # Tell the AzureRM provider which subscription to target.
           ARM_SUBSCRIPTION_ID: ${{ fromJSON(vars.DESK_CONFIG).subscription }}
+        # Import matching storage if present and apply the foundation.
         run: bash scripts/foundation.sh
