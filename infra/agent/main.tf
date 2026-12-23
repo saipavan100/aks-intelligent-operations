@@ -28,8 +28,12 @@ terraform {
 }
 # Set the Azure defaults for this root.
 provider "azurerm" {
-  # Accept the default resource behavior.
-  features {}
+  # RG-scoped destroy should never request a subscription-level permanent purge.
+  features {
+    cognitive_account {
+      purge_soft_delete_on_destroy = false
+    }
+  }
   # Expect Microsoft.CognitiveServices to be registered already.
   resource_provider_registrations = "none"
 }
@@ -91,7 +95,7 @@ resource "azurerm_cognitive_deployment" "model" {
   # Global Standard has no reserved capacity to pay for.
   sku {
     name = "GlobalStandard"
-    # Cap throughput at 20,000 tokens a minute to limit spending.
+    # Deployment capacity controls throughput, not total spending.
     capacity = 20
   }
   # Stay on the pinned version until it retires.

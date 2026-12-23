@@ -1,0 +1,35 @@
+name: Capture public workflow evidence
+on:
+  workflow_dispatch:
+    inputs:
+      run_ids:
+        description: Up to six comma-separated GitHub Actions run IDs from this repository
+        required: true
+        default: '51330164458'
+        type: string
+
+# Capture only anonymous public pages. No Azure or OIDC access is required.
+permissions:
+  contents: read
+
+jobs:
+  evidence:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install the browser client
+        run: python -m pip install playwright
+      - name: Photograph run summaries and collapsed job steps
+        env:
+          RUN_IDS: ${{ inputs.run_ids }}
+        run: python docs/evidence.py
+      # These artifacts are accessible to signed-in readers of the public repo.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: workflow-evidence-${{ github.run_id }}
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 1

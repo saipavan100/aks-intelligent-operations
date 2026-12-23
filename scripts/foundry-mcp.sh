@@ -15,8 +15,10 @@ call() {
   az rest --resource https://ai.azure.com --method post --url "$base/$1" \
     --headers Content-Type=application/json --body "$2" --only-show-errors
 }
-call "agents/$name/versions?api-version=v1" "$payload" >/dev/null
-question=$(jq -n --arg name "$name" '{agent_reference:{name:$name,type:"agent_reference"},input:"How many desk pods are running right now? Call desk_pods and respond with only the integer running count."}')
+# Pin the smoke test to this version instead of relying on a previously published default.
+version=$(call "agents/$name/versions?api-version=v1" "$payload" | jq -er '.version | strings | select(length>0)')
+echo "Testing $name version $version"
+question=$(jq -n --arg name "$name" --arg version "$version" '{agent_reference:{name:$name,type:"agent_reference",version:$version},input:"How many desk pods are running right now? Call desk_pods and respond with only the integer running count."}')
 result=$(call "openai/v1/responses" "$question")
 # Require a successful remote tool invocation, a fresh timestamp and a matching answer.
 jq -er --argjson expected "$EXPECTED" '

@@ -23,7 +23,7 @@ test('Foundry identity gate and real MCP discovery and calls',async t=>{
   await new Promise(r=>http.listen(0,'127.0.0.1',r));
   t.after(()=>http.close());
   const url=new URL('http://127.0.0.1:'+http.address().port+'/mcp');
-  for(const token of ['',await sign({oid:crypto.randomUUID()}),await sign({aud:'wrong'}),await sign({exp:1}),await sign({iss:'fake'})]){
+  for(const token of ['',await sign({tid:crypto.randomUUID()}),await sign({oid:crypto.randomUUID()}),await sign({aud:'wrong'}),await sign({exp:1}),await sign({iss:'fake'})]){
     assert.equal((await fetch(url,{method:'POST',headers:{Authorization:'Bearer '+token}})).status,401);
   }
   assert.equal(reads,0);
@@ -31,8 +31,14 @@ test('Foundry identity gate and real MCP discovery and calls',async t=>{
   await client.connect(new StreamableHTTPClientTransport(url,{requestInit:{headers:{Authorization:'Bearer '+await sign()}}}));
   t.after(()=>client.close());
   assert.deepEqual((await client.listTools()).tools.map(x=>x.name),['desk_pods','desk_pod_status']);
+  for (const [name,args] of [
+    ['desk_pods',{namespace:'kube-system'}],
+    ['desk_pod_status',{name:'pod-0',namespace:'edge'}],
+    ['delete_pod',{name:'pod-0'}]
+  ]) assert.ok((await client.callTool({name,arguments:args})).isError);
   const status=name=>client.callTool({name:'desk_pod_status',arguments:{name}});
   assert.ok((await status('../secrets')).isError);
+  assert.equal(reads,0);
   assert.equal(JSON.parse((await status('pod-0')).content[0].text).pod.ready,true);
   const call=()=>client.callTool({name:'desk_pods',arguments:{}});
   const output=(await call()).content[0].text;

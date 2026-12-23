@@ -71,7 +71,8 @@ export function server(authorize, read = pods) {
     const mcp = new McpServer({name:'desk-reader',version:'1.0.0'});
     mcp.registerTool('desk_pods', {
       description:'Fresh pod counts and statuses in desk only. Running excludes terminating pods. Ready is separate.',
-      inputSchema:{}, annotations:{readOnlyHint:true, destructiveHint:false}
+      // Never silently ignore a requested namespace and answer for a different one.
+      inputSchema:z.strictObject({}), annotations:{readOnlyHint:true, destructiveHint:false}
     }, async () => {
       try { return {content:[{type:'text', text:JSON.stringify(snapshot(await read()))}]}; }
       catch { return {isError:true, content:[{type:'text',text:'Cannot read desk pods'}]}; }
@@ -79,7 +80,7 @@ export function server(authorize, read = pods) {
     // Filter the same permitted list in memory. The caller cannot supply an API path.
     mcp.registerTool('desk_pod_status', {
       description:'Look up a single desk pod by exact name, including readiness and restart count.',
-      inputSchema:{name:z.string().min(1).max(253).regex(/^[a-z0-9][a-z0-9.-]*$/)},
+      inputSchema:z.strictObject({name:z.string().min(1).max(253).regex(/^[a-z0-9][a-z0-9.-]*$/)}),
       annotations:{readOnlyHint:true, destructiveHint:false}
     }, async ({name}) => {
       try {
