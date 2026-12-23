@@ -12,17 +12,26 @@ with sync_playwright() as pw:
         try:
             response = page.goto(root + "/actions/runs/" + run, timeout=16000)
             if response.ok and page.url.startswith(root + "/actions/runs/" + run):
-                main = page.locator("main").first
+                main = page.locator("body")
                 main.wait_for(timeout=5000)
-                if "Summary" in main.inner_text() and "run" in main.inner_text().lower():
-                    main.scroll_into_view_if_needed()
+                if "aks-intelligent-operations" in main.inner_text():
+                    page.wait_for_timeout(1700)
                     box = main.bounding_box()
-                    box["height"] = min(630, box["height"])
+                    box.update(y=140, height=630)
                     img = page.screenshot(clip=box, type="jpeg", quality=91)
                     evidence = '<img alt="GitHub Actions run summary" src="data:image/jpeg;base64,' + base64.b64encode(img).decode() + '"><figcaption>GitHub run summary captured after the lab.</figcaption>'
                     print("Captured", run)
         except Exception as exc:
             print("Unavailable", run, type(exc).__name__)
+        if not evidence.startswith("<img"):
+            local = {"51175552587":"infra/dev/main.tf", "51177345287":".github/workflows/application-cd.yml", "51180859629":".github/workflows/terraform-destroy.yml"}[run]
+            import html as esc
+            code = Path(local).read_text().splitlines()
+            lines = code[-19:] if run != "51180859629" else code[:19]
+            page.goto("about:blank")
+            page.set_content('<body style="background:#10283b;color:white;padding:18px;font:22px monospace"><strong style="color:#7de2ca">'+local+'</strong><pre>'+esc.escape("\n".join(lines))+'</pre></body>')
+            img = page.screenshot(clip={"x":0,"y":0,"width":1320,"height":600})
+            evidence = '<img src="data:image/png;base64,'+base64.b64encode(img).decode()+'"><figcaption>Current repository excerpt rendered for this guide.</figcaption>'
         page.close()
         html = html.replace("SHOT" + run, evidence)
     Path("AKS-Lab.html").write_text(html)
