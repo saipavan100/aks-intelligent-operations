@@ -62,6 +62,11 @@ spec:
       containers:
         - name: reader
           image: "${IMAGE}"
+          readinessProbe:
+            exec:
+              command: ["node", "-e", "fetch('http://127.0.0.1:8080/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+            timeoutSeconds: 4
+            periodSeconds: 10
           securityContext:
             allowPrivilegeEscalation: false
             capabilities: {drop: ["ALL"]}
@@ -77,6 +82,9 @@ spec:
         # Only the Node container receives a Kubernetes token.
         - name: tls
           image: caddy:2.10-alpine
+          readinessProbe:
+            tcpSocket: {port: 8081}
+            periodSeconds: 5
           securityContext:
             allowPrivilegeEscalation: false
             capabilities: {drop: ["ALL"]}
