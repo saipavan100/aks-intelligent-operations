@@ -7,7 +7,7 @@ terraform {
     # Use the Azure Resource Manager provider.
     azurerm = {
       # Locate the plugin or module implementation.
-      source  = "hashicorp/azurerm"
+      source = "hashicorp/azurerm"
       # Constrain provider upgrades.
       version = "~> 4.0"
     }
@@ -20,7 +20,7 @@ provider "azurerm" {
   # Expect required Azure providers to be registered already.
   resource_provider_registrations = "none"
   # Authenticate storage operations through Entra.
-  storage_use_azuread             = true
+  storage_use_azuread = true
 }
 # Accept "location" from the caller.
 variable "location" { type = string }
@@ -32,23 +32,23 @@ variable "resource_group" { type = string }
 # The state account outlives a normal workload destroy.
 resource "azurerm_storage_account" "state" {
   # Choose the Azure object name.
-  name                            = var.storage_name
+  name = var.storage_name
   # Keep this object inside the existing lab group.
-  resource_group_name             = var.resource_group
+  resource_group_name = var.resource_group
   # Use the region passed by the workflow.
-  location                        = var.location
+  location = var.location
   # Standard storage is sufficient for this small inventory.
-  account_tier                    = "Standard"
+  account_tier = "Standard"
   # Replicate locally within one region.
-  account_replication_type        = "LRS"
+  account_replication_type = "LRS"
   # Disable authentication with shared account keys.
-  shared_access_key_enabled       = false
+  shared_access_key_enabled = false
   # Block anonymous blob access.
   allow_nested_items_to_be_public = false
   # Require TLS 1.2 or newer.
-  min_tls_version                 = "TLS1_2"
+  min_tls_version = "TLS1_2"
   # The adoption script checks this ownership marker.
-  tags                            = { workload = "desk-state" }
+  tags = { workload = "desk-state" }
   # Protect the inventory against accidental overwrites.
   blob_properties {
     # Retain earlier blob versions.
@@ -64,9 +64,9 @@ resource "azurerm_storage_account" "state" {
 # Create a separate container for Terraform state.
 resource "azurerm_storage_container" "state" {
   # Match the backend container name in infra/dev.
-  name                  = "tfstate"
+  name = "tfstate"
   # This reference makes Terraform create the account first.
-  storage_account_id    = azurerm_storage_account.state.id
+  storage_account_id = azurerm_storage_account.state.id
   # Require authenticated access.
   container_access_type = "private"
 }

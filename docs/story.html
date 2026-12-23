@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en"><meta charset="utf-8"><title>From GitHub to Azure Kubernetes Service</title>
 <style>
-@page{size:800px 1060px;margin:0}*{box-sizing:border-box}body{background:#e3ecef;color:#17324b;font:19px/1.38 Arial;margin:0}
+@page{size:800px 1060px;margin:0}*{box-sizing:border-box}section:nth-of-type(12),section:nth-of-type(14){line-height:1.32}body{background:#e3ecef;color:#17324b;font:19px/1.38 Arial;margin:0}
 section{position:relative;background:white;margin:auto;width:800px;height:1060px;padding:50px;break-after:page;border-top:10px solid #10786f}section:last-child{break-after:auto}
 small,footer{font:bold 15px Arial;letter-spacing:1px;color:#066b63}h1{font: bold 37px/1.1 Arial;letter-spacing:-1px;margin:19px 0}h2{font:bold 23px Arial;margin:17px 0 5px;color:#086b67}p{margin:7px 0 14px}
 pre{font:16px/1.4 monospace;color:#fbffff;background:#15334e;padding:16px;white-space:pre-wrap;border-radius:7px}aside{font-size:18px;background:#e3f4ef;padding:16px;border-left:5px solid #118173;margin:17px 0}a{color:#076d69;text-decoration:underline}footer{position:absolute;bottom:32px;width:700px;display:flex;justify-content:space-between;border-top:1px solid #aac5c9;padding-top:13px}table{border-collapse:collapse;width:100%;font-size:17px}td{padding:9px 8px;border-bottom:1px solid #c6dce0;vertical-align:top}td:first-child{width:31%;color:#076962;font-weight:bold}tr:nth-child(odd){background:#f0f6f7}svg{width:100%;display:block} @media screen{section{margin-bottom:14px}}
@@ -110,16 +110,16 @@ runs-on: ubuntu-latest</pre>
 <aside>AKS also has its own OIDC issuer for future pod access to Azure. That issuer is separate from the GitHub issuer used by the pipeline.</aside>
 <footer><a href="REPO_URL/blob/main/infra/modules/aks/main.tf">infra/modules/aks/main.tf</a><span>LAB GUIDE &nbsp; / &nbsp; 11</span></footer></section>
 <section><small>AZURE KUBERNETES SERVICE &nbsp; / &nbsp; PLATFORM</small><h1>Why the namespace comes first</h1>
-<p>A namespace groups Kubernetes objects. A team can have permission to arrange equipment inside a room without having permission to build a room. Creating the namespace changes the cluster itself.</p>
+<p>A namespace is like a room. You can have permission to arrange its equipment while the building manager alone can add rooms.</p>
 <h2>1. Connect as a cluster user</h2>
 <pre>az aks get-credentials -g "$GROUP" -n "${PREFIX}-aks"
 kubelogin convert-kubeconfig -l azurecli
 kubectl auth can-i create namespaces</pre>
-<p>The job sets KUBECONFIG to a temporary file first. Cluster User retrieves connection settings. Kubelogin uses the runner’s Azure session. The API then checks the requested operation. The platform job waits for its grant and checks again before writing.</p>
+<p>Cluster User retrieves a temporary connection profile. Kubelogin reuses the Azure session. The API checks namespace creation separately.</p>
 <h2>2. Apply the repository manifests</h2>
 <pre>kubectl apply --server-side -f kubernetes/platform/namespaces
 kubectl apply --server-side -k kubernetes/platform</pre>
-<p>These commands show the two operations in platform.sh. The script also sets a field manager to record ownership. The first pass creates desk, edge and monitoring. The second uses Kustomize to assemble the full resource list.</p>
+<p>The script adds a field manager to track ownership. It creates namespaces first, then uses Kustomize to assemble the full bundle.</p>
 <table><tr><td>desk</td><td>Holds the release, network rules, quota and container defaults.</td></tr><tr><td>edge</td><td>Hosts the shared Traefik controller, installed by Helm when requested.</td></tr><tr><td>monitoring</td><td>Reserved for future tools. Creating it alone collects no metrics.</td></tr></table>
 <aside>The platform owns the rooms. Removing the desk Helm release leaves the namespace and its policies available for another release.</aside>
 <footer><a href="REPO_URL/blob/main/scripts/platform.sh">scripts/platform.sh</a><span>LAB GUIDE &nbsp; / &nbsp; 12</span></footer></section>
@@ -141,10 +141,10 @@ kubectl -n desk get pods -o wide</pre>
 <p>A Service gives pods a stable address. An Ingress describes which Service should receive HTTP traffic. Traefik is the controller that reads that rule and forwards real requests.</p>
 <svg viewBox="0 0 700 308" xmlns="http://www.w3.org/2000/svg"><defs><marker id="a308" markerWidth="7" markerHeight="7" refX="6" refY="3" orient="auto"><path d="M0 0L6 3L0 6Z" fill="#267a79"/></marker></defs><path d="M300 37H370" fill="none" stroke="#267a79" stroke-width="2.4" marker-end="url(#a308)"/><path d="M535 74V113" fill="none" stroke="#267a79" stroke-width="2.4" marker-end="url(#a308)"/><path d="M370 150H300" fill="none" stroke="#267a79" stroke-width="2.4" marker-end="url(#a308)"/><path d="M150 187V227" fill="none" stroke="#267a79" stroke-width="2.4" marker-end="url(#a308)"/><path d="M300 264H370" fill="none" stroke="#267a79" stroke-width="2.4" marker-end="url(#a308)"/><g transform="translate(0 0)"><rect width="300" height="74" rx="9" fill="#dff1ee"/><g text-anchor="middle" fill="#15334e"><text x="150" y="30" font-size="19" font-weight="bold">Public browser</text><text x="150" y="55" font-size="16">HTTP on port 80</text></g></g><g transform="translate(370 0)"><rect width="330" height="74" rx="9" fill="#15334e"/><g text-anchor="middle" fill="white"><text x="165" y="30" font-size="19" font-weight="bold">Azure Load Balancer</text><text x="165" y="55" font-size="16">Public IP for the edge Service</text></g></g><g transform="translate(370 113)"><rect width="330" height="74" rx="9" fill="#dff1ee"/><g text-anchor="middle" fill="#15334e"><text x="165" y="30" font-size="19" font-weight="bold">Traefik in edge</text><text x="165" y="55" font-size="16">Reads the desk Ingress</text></g></g><g transform="translate(0 113)"><rect width="300" height="74" rx="9" fill="#15334e"/><g text-anchor="middle" fill="white"><text x="150" y="30" font-size="19" font-weight="bold">desk-readonly Service</text><text x="150" y="55" font-size="16">Port 80 targets port 8081</text></g></g><g transform="translate(0 227)"><rect width="300" height="74" rx="9" fill="#dff1ee"/><g text-anchor="middle" fill="#15334e"><text x="150" y="30" font-size="19" font-weight="bold">Frontend pod</text><text x="150" y="55" font-size="16">Nginx on 8081</text></g></g><g transform="translate(370 227)"><rect width="330" height="74" rx="9" fill="#15334e"/><g text-anchor="middle" fill="white"><text x="165" y="30" font-size="19" font-weight="bold">Backend Service and pod</text><text x="165" y="55" font-size="16">Internal API on 8080</text></g></g></svg>
 <h2>Who creates the public IP?</h2>
-<p>The platform job installs the Traefik chart with a LoadBalancer Service. AKS reconciles the Azure networking behind it. The application chart adds the Ingress and desk-readonly Service when publicDemo is true. Terraform manages the parent AKS cluster.</p>
+<p>The platform job installs Traefik with a LoadBalancer Service. AKS provisions the Azure network resources. Enabling publicDemo adds the Ingress and desk-readonly Service.</p>
 <h2>Two different controls protect the API</h2>
-<p>NetworkPolicy starts with no inbound access to desk pods. Exceptions allow edge to reach the frontend on 8081 and the frontend to reach the API on 8080. These rules control connections.</p>
-<p>Nginx checks HTTP requests. The public listener allows reading /api/incidents and blocks other API paths and writes. The internal listener on 8080 supports the pipeline’s write test.</p>
+<p>NetworkPolicy denies inbound traffic by default in desk. Exceptions allow the two pod connections shown above.</p>
+<p>Nginx on 8081 allows reads of /api/incidents and denies other API paths and writes. Internal port 8080 supports the pipeline write test.</p>
 <aside>This demo uses plain HTTP. Keep real data out. Removing the route alone can leave the controller’s load balancer running.</aside>
 <footer><a href="REPO_URL/blob/main/kubernetes/platform/network.yaml">kubernetes/platform/network.yaml</a><span>LAB GUIDE &nbsp; / &nbsp; 14</span></footer></section>
 <section><small>AZURE KUBERNETES SERVICE &nbsp; / &nbsp; LIFECYCLE</small><h1>What survives a destroy?</h1>
@@ -155,7 +155,7 @@ kubectl -n desk get pods -o wide</pre>
 <p>The identities, federated trust, base permissions, GitHub configuration and storage foundation remain. Storage and previous blob versions can still cost money. A Free AKS control plane does not make the worker VM free.</p>
 <h2>How to read the confirmation</h2>
 <p>Choose Terraform destroy on main, enter <b>DESTROY desk-dev</b>, then inspect the preview before approving execution. The destroy job recomputes the plan with its own identity and compares fingerprints.</p>
-<p><a href="REPO_URL/actions/runs/51265046867">The recorded preview</a> listed ten deletions. Execution was skipped. A successful preview verifies the plan only.</p>
+<p><a href="REPO_URL/actions/runs/51265046867">The preview</a> listed ten deletions and skipped execution. The separate <a href="REPO_URL/actions/runs/51266008884">manual destroy run</a> confirmed ten destroyed, zero added and zero changed.</p>
 <aside>After a real destroy, check the job result, RG-Lab, the managed node group and Azure Cost Management. Look for remaining disks, load balancers and public IPs before assuming billing has stopped.</aside>
 <footer><a href="REPO_URL/blob/main/.github/workflows/terraform-destroy.yml">.github/workflows/terraform-destroy.yml</a><span>LAB GUIDE &nbsp; / &nbsp; 15</span></footer></section>
 <section><small>AZURE KUBERNETES SERVICE &nbsp; / &nbsp; RELEASE AND VERIFICATION</small><h1>The application comes last</h1>
