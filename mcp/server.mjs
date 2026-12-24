@@ -30,10 +30,12 @@ export function verifier(tenant, audience, principal, keys, digest = process.env
 }
 
 // Only one fixed Kubernetes API path. Read the projected token on every call for rotation.
-export function pods() {
+export function objects(kind = "pods") {
+  const paths = {pods:"/api/v1/namespaces/desk-mcp/pods", services:"/api/v1/namespaces/desk-mcp/services", events:"/api/v1/namespaces/desk-mcp/events", deployments:"/apis/apps/v1/namespaces/desk-mcp/deployments"};
+  if (!paths[kind]) throw Error("Unsupported resource");
   const root = '/var/run/secrets/kubernetes.io/serviceaccount/';
   return new Promise((resolve, reject) => {
-    const req = get('https://kubernetes.default.svc/api/v1/namespaces/desk-mcp/pods', {
+    const req = get('https://kubernetes.default.svc' + paths[kind], {
       ca: readFileSync(root + 'ca.crt'),
       headers: {Authorization: 'Bearer ' + readFileSync(root + 'token','utf8').trim()},
       signal: AbortSignal.timeout(5000)
@@ -66,7 +68,9 @@ export function snapshot(items) {
     ready:rows.filter(p => p.ready && !p.terminating).length, pods:rows};
 }
 
-export function server(authorize, read = pods) {
+export const pods = () => objects("pods");
+
+export function server(authorize, read = pods, list = objects) {
   return createServer(async (req,res) => {
     const end = code => { res.writeHead(code); res.end(); };
     if (req.url === '/healthz') return end(200);
@@ -97,6 +101,21 @@ export function server(authorize, read = pods) {
         return {content:[{type:'text',text:JSON.stringify({namespace,observedAt,pod})}]};
       } catch { return {isError:true,content:[{type:'text',text:'Cannot read desk-mcp pods'}]}; }
     });
+    // Return a small allowlist of status fields. Event messages and resource specs stay private.
+    const projections = {
+      deployments: x => ({name:x.metadata.name, desired:x.spec?.replicas ?? 1, ready:x.status?.readyReplicas ?? 0, available:x.status?.availableReplicas ?? 0}),
+      services: x => ({name:x.metadata.name, type:x.spec?.type, ports:(x.spec?.ports ?? []).map(p=>({port:p.port, protocol:p.protocol}))}),
+      events: x => ({type:x.type, reason:x.reason, objectKind:x.involvedObject?.kind, objectName:x.involvedObject?.name, count:x.count, lastSeen:x.lastTimestamp ?? x.eventTime})
+    };
+    for (const kind of Object.keys(projections)) {
+      mcp.registerTool('desk_' + kind, {
+        description:'Read ' + kind + ' in desk-mcp only. Events omit free-text messages.',
+        inputSchema:z.strictObject({}), annotations:{readOnlyHint:true, destructiveHint:false}
+      }, async () => {
+        try { const items=await list(kind); return {content:[{type:'text',text:JSON.stringify({namespace:'desk-mcp',observedAt:new Date().toISOString(),items:items.map(projections[kind])})}]}; }
+        catch { return {isError:true,content:[{type:'text',text:'Cannot read desk-mcp ' + kind}]}; }
+      });
+    }
     const transport = new StreamableHTTPServerTransport({sessionIdGenerator:undefined, enableJsonResponse:true});
     res.on('close', () => void mcp.close());
     try {

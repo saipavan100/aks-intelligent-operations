@@ -6,7 +6,9 @@ docker build -t desk-mcp:ci mcp
 kind load docker-image desk-mcp:ci
 kubectl apply -f mcp/access.yaml
 actor=system:serviceaccount:desk-mcp:pod-reader
-kubectl auth can-i list pods -n desk-mcp --as="$actor"
+for resource in pods services events deployments; do
+  kubectl auth can-i list "$resource" -n desk-mcp --as="$actor"
+done
 for check in 'list pods -n kube-system' 'list secrets -n desk-mcp' 'delete pods -n desk-mcp' 'get pods --subresource=log -n desk-mcp'; do
   if kubectl auth can-i $check --as="$actor"; then exit 1; fi
 done

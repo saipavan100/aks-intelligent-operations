@@ -27,6 +27,11 @@ try {
     assert.ok(!result.isError);
     return JSON.parse(result.content[0].text);
   };
+  for (const kind of ['deployments','services','events']) {
+    const result=await call('desk_'+kind);
+    assert.equal(result.namespace,'desk-mcp');
+    assert.ok(Array.isArray(result.items));
+  }
   const result=await call('desk_pods');
   assert.equal(result.namespace,'desk-mcp');
   const pod=result.pods[0];
