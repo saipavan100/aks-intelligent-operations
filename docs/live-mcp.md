@@ -38,7 +38,7 @@ This shared bearer grants access to anyone who obtains it. Limit project members
 
 ## Cleanup
 
-Destroy the agent project with Agent infrastructure before releasing the AKS public DNS name. Verify the connection is gone to prevent requests to a stale hostname. Then run Terraform destroy with DESTROY desk-dev. Check the managed node group for remaining public IPs and disks. Identity and state storage are separate.
+Destroy the agent project with Agent infrastructure before releasing the AKS public DNS name. The destroy identity needs permission for Microsoft.CognitiveServices/locations/resourceGroups/deletedAccounts/delete at the subscription scope. Terraform purges the deleted account permanently. Verify the run and deleted-resource list. Verify the connection is gone to prevent requests to a stale hostname. Then run Terraform destroy with DESTROY desk-dev. Check the managed node group for remaining public IPs and disks. Identity and state storage are separate.
 
 ## Checks without Azure
 

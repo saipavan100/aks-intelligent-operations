@@ -24,10 +24,10 @@ terraform {
 }
 # Set the Azure defaults for this root.
 provider "azurerm" {
-  # RG-scoped destroy should never request a subscription-level permanent purge.
+  # Permanently purge this lab account when Terraform destroys it.
   features {
     cognitive_account {
-      purge_soft_delete_on_destroy = false
+      purge_soft_delete_on_destroy = true
     }
   }
   # Expect Microsoft.CognitiveServices to be registered already.
