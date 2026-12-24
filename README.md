@@ -1,35 +1,27 @@
-# AKS Intelligent Operations
+# Foundry Kubernetes MCP lab
 
-A development lab for investigating Kubernetes failures. Start with an incident desk, deploy it through GitHub Actions and compare manual diagnoses with a read-only Foundry agent in a later phase.
+This lab lets a Microsoft Foundry agent inspect pods in a Kubernetes namespace. The agent asks a remote MCP server for current information. The server runs in AKS and uses a Kubernetes service account with read-only RBAC. No sample application is required. The server can inspect its own pod.
 
-## Start with the infrastructure
+## How the parts fit together
 
-Read [the lab runbook](docs/runbook.md) and open [Verify lab](https://github.com/saipavan100/aks-intelligent-operations/actions/workflows/application-ci.yml). Download the AKS-Lab artifact from a successful run for the illustrated PDF and HTML guide. The [guide source](docs/story.html) lives alongside the code.
+GitHub Actions creates Azure resources with Terraform. Foundry runs a model and the agent. A project connection calls the MCP server over HTTPS. The server asks the Kubernetes API for pod status. RBAC permits listing pods only in the `desk-mcp` namespace.
 
-Follow [identity trust](scripts/trust.sh), [restricted delegation](scripts/identity-bootstrap.sh), [Create lab](.github/workflows/create.yml), [state](scripts/foundation.sh), [workload planning](scripts/terraform.sh), [role grants](infra/dev/access.tf) and [cluster setup](scripts/platform.sh) in order. The older scripts/access.sh is outside this path.
+## Learning sequence
 
-## Run the desk
+1. Read [the deployment guide](docs/live-mcp.md). The existing resource group, state account, and GitHub identities are the foundation.
+2. Run **Verify lab**. This checks the code without creating Azure resources.
+3. Run **Create lab** to plan and apply AKS, Azure Container Registry, and Key Vault. The environment prompts you to review changes.
+4. Run **Agent infrastructure** with apply to create the Foundry resource, project and model.
+5. Run **Foundry live MCP**. It builds and deploys the server, creates the agent connection, and performs a live check. Then open the Foundry project and ask the agent about pods.
+6. After testing, run **Agent infrastructure** with destroy, then **Terraform destroy** with the required phrase. Verify both results and check for remaining Azure resources. The identity foundation and state account remain.
 
-With Docker Compose running, use `docker compose up --build -d` and open http://127.0.0.1:8080. Run `bash tests/smoke.sh` with curl and jq, then `docker compose down`. The smoke test creates and resolves a sample incident.
+Costs start when billable resources are created. Follow [the guide](docs/live-mcp.md) for authentication, limitations and cleanup. Screenshots can be recorded with **Capture public workflow evidence**.
 
-React and TypeScript call the .NET 10 API through nginx. The latest 100 incidents are searchable. SQLite lives inside the backend container and resets on replacement. Use synthetic data only. There is no sign-in. Keep the app internal and use port forwarding for demos.
+## Repository map
 
-## Deployment
+- `infra/bootstrap`, `infra/dev`, `infra/agent` contain Terraform roots and separate state.
+- `mcp` contains the Node MCP server, image, Kubernetes RBAC, and deployment.
+- `.github/workflows` contains creation, validation, agent, evidence and destroy workflows.
+- `tests` checks authentication, MCP calls and a disposable Kubernetes cluster.
 
-The bootstrap root provisions separate Azure Blob state storage. The dev root defines ACR, Key Vault and an Entra-enabled AKS cluster. The Helm chart uses only internal services. Run `bash tests/validate.sh` with Helm and Terraform installed. Offline validation requires cached providers.
-
-GitHub checks require no Azure credentials. Azure releases require federated Azure identities and protected GitHub environments. See [the operator guide](docs/runbook.md) before provisioning.
-
-## Research question
-
-Can a tool-calling model distinguish a failed image pull from an application crash using only namespace-scoped evidence? Establish a working release and a tested rollback before introducing failures or enabling AI tools.
-
-## Diagnosis agent
-
-The agent runs in Microsoft Foundry on one low-cost pay-per-token model. It asks for evidence through three read-only tools: pod status, pod events and pod logs. [diagnose.py](agent/diagnose.py) runs those tools with kubectl as the diagnosis-agent service account and checks that every quote the agent cites really appears in the cluster output.
-
-1. Once, as the owner of RG-Lab, run [agent-access.sh](scripts/agent-access.sh) in Azure Cloud Shell. It enables Foundry and lets desk-deploy use agents.
-2. Run the Agent infrastructure workflow. It applies [infra/agent](infra/agent/main.tf), which has its own state, so destroying the cluster leaves the agent in place.
-3. With the lab running, run Diagnose desk. Choose image-pull or crash to break the backend first. The workflow repairs it afterwards, and fails if the diagnosis is wrong or its evidence is not in the cluster output.
-
-Pod status, events and up to 60 log lines per request are sent to the model. Keep to synthetic data.
+This is a learning lab with one worker and a public HTTPS endpoint. It requires additional production hardening, private networking, monitoring and an appropriate certificate lifecycle before real use.

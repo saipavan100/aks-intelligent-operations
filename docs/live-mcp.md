@@ -1,38 +1,45 @@
-# Ask Microsoft Foundry about live pods
+# Ask Foundry about live pods
 
-The existing Diagnose desk experiment runs Python function tools on a GitHub runner. It uses Kubernetes impersonation, which the ordinary release writer may lack. It also exercises intentional failures. Leave it stopped for this test. The new desk-live agent uses a remote Streamable HTTP MCP tool. No runner, Python callback, kubectl subprocess or workstation is needed to answer questions once deployed.
+Open the diagnosis project in Microsoft Foundry and select desk-live in the Agents playground. After deployment, each question goes from Foundry to AKS. GitHub Actions can finish and your laptop can turn off.
 
 ```mermaid
 flowchart TD
   A[Foundry Playground] --> B[desk-live prompt agent]
   B --> C[desk-pods project connection]
-  C -->|Project managed identity| D[HTTPS load balancer]
+  C -->|Bearer over HTTPS| D[Azure load balancer]
   D --> E[Caddy in desk-mcp]
   E -->|Loopback| F[Node MCP server]
-  F -->|Projected service account token| G[Kubernetes API]
-  G -->|List only| H[Pods in desk]
+  F -->|Projected Kubernetes token| G[Kubernetes API]
+  G -->|List only| H[Pods in desk-mcp]
 ```
 
 ## Scope
 
-Ask "How many pods are running in desk now? Include the observation time." Then ask "Which pod has the most restarts? Check that pod by name." The first tool, desk_pods, counts non-terminating Running pods and reports readiness separately. The second, desk_pod_status, finds one exact name. Ask about kube-system or secrets and expect a scope limitation. No logs, shell commands, changes or arbitrary queries are exposed. The service account can list full pod objects in desk. Only selected status fields leave the server.
+Ask "How many pods are running in desk-mcp right now? Include the observation time." Then ask "Which pod has the most restarts? Check that pod by name." The desk_pods tool counts Running pods that are not terminating and reports readiness separately. The desk_pod_status tool finds one exact name.
 
-## Before spending credits
+The count covers only desk-mcp, including the bridge itself. It excludes system pods and other namespaces. The service account can list pod objects in desk-mcp. Only selected status fields leave the server. The agent cannot read Secrets, execute commands or delete a pod.
 
-1. Review the branch and merge to main after CI. Use the existing protected GitHub environments and state container grants. Verify Microsoft.CognitiveServices registration, Foundry data-plane permission for desk-deploy and operator access to the project. scripts/agent-access.sh currently grants access across RG-Lab. Prefer project scope when the project exists.
-2. Use a single-tenant Entra API application dedicated to this bridge. Set its Application ID URI to api:// followed by its application client ID. Set api.requestedAccessTokenVersion to 2. No secret or redirect is needed. Set the repository variable MCP_API_CLIENT_ID to the GUID only. Do not reuse a management or Graph audience. The server verifies signature, tenant, issuer, expiry, audience and project object ID. The connection is shared within the project, so restrict project membership.
-3. Confirm Foundry model quota, version and remote MCP support for the existing gpt-oss-120b deployment in eastus2 before applying. Confirm public DNS label availability in the AKS region. This design adds a public IP and load balancer service. The TLS sidecar issues public certificates and uses temporary storage. Frequent recreations may hit issuance limits. Use persistent certificate management for a long-running installation.
-4. Run Agent infrastructure with apply for the separate agent.tfstate root and project connection. Run Create lab for AKS and registry. The application public demo can stay off. Run Foundry live MCP from main. The workflow reads the current project principal, publishes an image digest, applies access.yaml and deployment.yaml, checks anonymous HTTPS returns 401, then publishes and probes desk-live. A stale count, missing MCP call or mismatched response fails verification. Rerun during a stable rollout if pod counts changed.
-5. In Microsoft Foundry open diagnosis, Agents, desk-live, Playground. Inspect the tool invocation and compare its timestamp and count with an authorized terminal using the same cluster.
+## Deployment order
+
+1. Review the changes and merge them to main after CI. Check registration of Microsoft.CognitiveServices, Foundry model quota in eastus2, remote MCP support, operator access, desk-deploy agent permissions and desk-apply project connection write access. Use protected GitHub environments and existing state grants.
+2. Run Agent infrastructure with apply for the project and model in agent.tfstate. Provision AKS and ACR before running Foundry live MCP. Confirm the public DNS label is available. The bridge uses its own public IP and load balancer Service. Caddy obtains a certificate and stores it on temporary storage. Repeated recreations can exhaust issuance limits.
+3. Run Foundry live MCP from main. The publish job uploads the bridge image. The connection job creates or rotates the desk-pods RemoteTool connection. The platform job deploys the pinned image, requires anonymous HTTPS to return 401 and records the running count. The last job publishes a new agent version and verifies a fresh tool call and the matching answer. Rerun the workflow if a rollout changed the count.
+4. Check the two playground questions above. Compare the timestamp and result against a terminal authorized for the same cluster.
 
 ```bash
-kubectl -n desk get pods -o json | jq '[.items[] | select(.status.phase=="Running" and .metadata.deletionTimestamp==null)] | length'
+kubectl -n desk-mcp get pods -o json | jq '[.items[] | select(.status.phase=="Running" and .metadata.deletionTimestamp==null)] | length'
 ```
+
+## Credential boundary
+
+GitHub jobs still use federated Azure sign-in. Foundry uses a [CustomKeys connection](https://learn.microsoft.com/azure/foundry/agents/how-to/mcp-authentication) for the MCP call, so the bridge requires no extra Entra application registration. A protected runner generates a 256-bit bearer, masks it, submits it via a private temporary file, and removes the file on exit. Only the SHA-256 digest crosses to the bridge job. The credential stays out of Git, deployment YAML, Terraform state and workflow outputs. Terraform owns the project. The workflow owns the credential-bearing connection.
+
+This shared bearer grants access to anyone who obtains it. Limit project membership and connection access. Rotation can interrupt access until both jobs complete. If a deployment stops mid-rotation, verify DNS ownership and rerun the entire workflow. Restrict the project to trusted lab users.
 
 ## Cleanup
 
-Run Agent infrastructure with destroy before removing AKS so the agent does not keep a stale remote URL. Then run Terraform destroy with DESTROY desk-dev. Check the managed node resource group for remaining public IPs. The state account, identity foundation and dedicated API registration are separate. Keep MCP_API_CLIENT_ID configured until teardown completes.
+Destroy the agent project with Agent infrastructure before releasing the AKS public DNS name. Verify the connection is gone to prevent requests to a stale hostname. Then run Terraform destroy with DESTROY desk-dev. Check the managed node group for remaining public IPs and disks. Identity and state storage are separate.
 
-## Sanity checks
+## Checks without Azure
 
-Run npm ci --ignore-scripts and npm test inside mcp with Node 24. The SDK tests use locally signed tokens and synthetic pod data. Verify lab uses kind, tests negative RBAC, checks Caddy routing without TLS, and compares the MCP SDK result against real pods in that disposable cluster. The test-only loopback listener is injected by kubectl exec in kind. Production always verifies Entra tokens. Only a live Foundry call can validate managed identity exchange, DNS, TLS and model compatibility.
+In mcp, use Node 24 and run npm ci --ignore-scripts and npm test. Verify lab tests run against a disposable kind cluster. Only a live Foundry test confirms DNS, TLS, credential delivery and model compatibility.

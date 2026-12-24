@@ -1,3 +1,4 @@
+import { createHash, timingSafeEqual } from 'node:crypto';
 import { createServer } from 'node:http';
 import { get } from 'node:https';
 import { readFileSync } from 'node:fs';
@@ -6,12 +7,19 @@ import { createRemoteJWKSet, jwtVerify } from 'jose';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 
-// Accept only the Foundry project's managed identity and a dedicated API audience.
-export function verifier(tenant, audience, principal, keys = createRemoteJWKSet(
-  new URL('https://login.microsoftonline.com/' + tenant + '/discovery/v2.0/keys'))) {
+// Select exactly one mode at startup. A malformed digest must never enable another login path.
+export function verifier(tenant, audience, principal, keys, digest = process.env.MCP_TOKEN_SHA256) {
+  if (digest) {
+    if (!/^[0-9a-f]{64}$/i.test(digest)) throw Error('Invalid MCP token digest');
+    const expected = Buffer.from(digest, 'hex');
+    return async token => typeof token === 'string' && token.length > 0 &&
+      timingSafeEqual(createHash('sha256').update(token).digest(), expected);
+  }
+  // Without a dedicated bearer credential, require the Foundry project managed identity.
   for (const id of [tenant, audience, principal]) {
     if (!/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(id ?? '')) throw Error('Missing identity configuration');
   }
+  keys ??= createRemoteJWKSet(new URL('https://login.microsoftonline.com/' + tenant + '/discovery/v2.0/keys'));
   return async token => {
     const { payload } = await jwtVerify(token, keys, {
       issuer: 'https://login.microsoftonline.com/' + tenant + '/v2.0',
@@ -25,7 +33,7 @@ export function verifier(tenant, audience, principal, keys = createRemoteJWKSet(
 export function pods() {
   const root = '/var/run/secrets/kubernetes.io/serviceaccount/';
   return new Promise((resolve, reject) => {
-    const req = get('https://kubernetes.default.svc/api/v1/namespaces/desk/pods', {
+    const req = get('https://kubernetes.default.svc/api/v1/namespaces/desk-mcp/pods', {
       ca: readFileSync(root + 'ca.crt'),
       headers: {Authorization: 'Bearer ' + readFileSync(root + 'token','utf8').trim()},
       signal: AbortSignal.timeout(5000)
@@ -53,7 +61,7 @@ export function snapshot(items) {
     terminating: Boolean(metadata.deletionTimestamp),
     restarts: (status?.containerStatuses ?? []).reduce((n,c) => n + c.restartCount, 0)
   }));
-  return {namespace:'desk', observedAt:new Date().toISOString(), total:rows.length,
+  return {namespace:'desk-mcp', observedAt:new Date().toISOString(), total:rows.length,
     running:rows.filter(p => p.phase === 'Running' && !p.terminating).length,
     ready:rows.filter(p => p.ready && !p.terminating).length, pods:rows};
 }
@@ -70,16 +78,16 @@ export function server(authorize, read = pods) {
     // Stateless Streamable HTTP. No shared client sessions or cached pod answers.
     const mcp = new McpServer({name:'desk-reader',version:'1.0.0'});
     mcp.registerTool('desk_pods', {
-      description:'Fresh pod counts and statuses in desk only. Running excludes terminating pods. Ready is separate.',
+      description:'Fresh pod counts and statuses in desk-mcp only. Running excludes terminating pods. Ready is separate.',
       // Never silently ignore a requested namespace and answer for a different one.
       inputSchema:z.strictObject({}), annotations:{readOnlyHint:true, destructiveHint:false}
     }, async () => {
       try { return {content:[{type:'text', text:JSON.stringify(snapshot(await read()))}]}; }
-      catch { return {isError:true, content:[{type:'text',text:'Cannot read desk pods'}]}; }
+      catch { return {isError:true, content:[{type:'text',text:'Cannot read desk-mcp pods'}]}; }
     });
     // Filter the same permitted list in memory. The caller cannot supply an API path.
     mcp.registerTool('desk_pod_status', {
-      description:'Look up a single desk pod by exact name, including readiness and restart count.',
+      description:'Look up a single desk-mcp pod by exact name, including readiness and restart count.',
       inputSchema:z.strictObject({name:z.string().min(1).max(253).regex(/^[a-z0-9][a-z0-9.-]*$/)}),
       annotations:{readOnlyHint:true, destructiveHint:false}
     }, async ({name}) => {
@@ -87,7 +95,7 @@ export function server(authorize, read = pods) {
         const {namespace,observedAt,pods} = snapshot(await read());
         const pod = pods.find(p=>p.name===name) ?? null;
         return {content:[{type:'text',text:JSON.stringify({namespace,observedAt,pod})}]};
-      } catch { return {isError:true,content:[{type:'text',text:'Cannot read desk pods'}]}; }
+      } catch { return {isError:true,content:[{type:'text',text:'Cannot read desk-mcp pods'}]}; }
     });
     const transport = new StreamableHTTPServerTransport({sessionIdGenerator:undefined, enableJsonResponse:true});
     res.on('close', () => void mcp.close());

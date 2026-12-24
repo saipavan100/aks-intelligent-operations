@@ -13,27 +13,8 @@ env:
   TENANT: ${{ fromJSON(vars.DESK_CONFIG).tenant }}
   HOSTNAME_MCP: ${{ fromJSON(vars.DESK_CONFIG).prefix }}-mcp.${{ fromJSON(vars.DESK_CONFIG).region }}.cloudapp.azure.com
 jobs:
-  # Resolve the current project identity on every rebuild. Only Reader is needed.
-  identity:
-    if: github.ref == 'refs/heads/main' && vars.MCP_API_CLIENT_ID != ''
-    runs-on: ubuntu-latest
-    environment: desk-plan
-    outputs:
-      oid: ${{ steps.lookup.outputs.oid }}
-    steps:
-      - uses: azure/login@v2
-        with:
-          client-id: ${{ fromJSON(vars.DESK_CONFIG).plan }}
-          tenant-id: ${{ env.TENANT }}
-          subscription-id: ${{ fromJSON(vars.DESK_CONFIG).subscription }}
-      - id: lookup
-        run: |
-          scope=$(az group show -n "$GROUP" --query id -o tsv)
-          oid=$(az rest --url "https://management.azure.com$scope/providers/Microsoft.CognitiveServices/accounts/${PREFIX}-foundry/projects/diagnosis?api-version=2025-10-01-preview" --query identity.principalId -o tsv)
-          [[ "$oid" =~ ^[0-9a-f-]{36}$ ]]
-          echo "oid=$oid" >> "$GITHUB_OUTPUT"
   publish:
-    if: github.ref == 'refs/heads/main' && vars.MCP_API_CLIENT_ID != ''
+    if: github.ref == 'refs/heads/main' && vars.DESK_CONFIG != ''
     runs-on: ubuntu-latest
     environment: desk-push
     outputs:
@@ -54,8 +35,53 @@ jobs:
           docker build -t "$tag" mcp
           docker push "$tag"
           echo "image=$(docker inspect --format '{{index .RepoDigests 0}}' "$tag")" >> "$GITHUB_OUTPUT"
+  # Keep the reusable bearer out of Terraform state and the AKS cluster.
+  connection:
+    needs: publish
+    runs-on: ubuntu-latest
+    environment: desk-apply
+    timeout-minutes: 5
+    outputs:
+      digest: ${{ steps.rotate.outputs.digest }}
+    steps:
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ fromJSON(vars.DESK_CONFIG).apply }}
+          tenant-id: ${{ env.TENANT }}
+          subscription-id: ${{ fromJSON(vars.DESK_CONFIG).subscription }}
+      - id: rotate
+        name: Rotate the Foundry project connection credential
+        shell: bash
+        run: |
+          set -euo pipefail
+          set +x
+          umask 077
+          [[ "$PREFIX" =~ ^[a-z][a-z0-9]{5,15}$ ]]
+          [[ "$HOSTNAME_MCP" =~ ^${PREFIX}-mcp[.][a-z0-9]+[.]cloudapp[.]azure[.]com$ ]]
+          scope=$(az group show -n "$GROUP" --query id -o tsv)
+          url="https://management.azure.com$scope/providers/Microsoft.CognitiveServices/accounts/${PREFIX}-foundry/projects/diagnosis/connections/desk-pods?api-version=2025-10-01-preview"
+          body=$(mktemp "$RUNNER_TEMP/connection.XXXXXXXX")
+          trap 'rm -f "$body"' EXIT
+          token=$(openssl rand -hex 32)
+          [[ "$token" =~ ^[0-9a-f]{64}$ ]]
+          printf '::add-mask::%s\n' "$token"
+          # Read through stdin. No token is passed in an argument or job environment.
+          printf '%s' "$token" | jq -Rs --arg target "https://$HOSTNAME_MCP/mcp" '{
+            properties: {
+              category: "RemoteTool", target: $target, authType: "CustomKeys",
+              credentials: {keys: {Authorization: ("Bearer " + .)}}
+            }
+          }' > "$body"
+          digest=$(printf '%s' "$token" | sha256sum | cut -d" " -f1)
+          unset token
+          # A failed request can echo its payload. Suppress raw Azure error responses.
+          if ! az rest --method put --url "$url" --body "@$body" --headers Content-Type=application/json --output none --only-show-errors >/dev/null 2>&1; then
+            echo "::error::Could not update desk-pods. Check the diagnosis project and desk-apply connection write permission in Azure Activity Log."
+            exit 1
+          fi
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
   bridge:
-    needs: [publish, identity]
+    needs: [publish, connection]
     runs-on: ubuntu-latest
     environment: desk-platform
     timeout-minutes: 20
@@ -76,18 +102,17 @@ jobs:
       - id: check
         env:
           IMAGE: ${{ needs.publish.outputs.image }}
-          AUDIENCE: ${{ vars.MCP_API_CLIENT_ID }}
-          PROJECT_OID: ${{ needs.identity.outputs.oid }}
+          MCP_TOKEN_SHA256: ${{ needs.connection.outputs.digest }}
         run: |
           set -euo pipefail
-          [[ "$PROJECT_OID" =~ ^[0-9a-f-]{36}$ && "$AUDIENCE" =~ ^[0-9a-f-]{36}$ ]]
+          [[ "$MCP_TOKEN_SHA256" =~ ^[0-9a-f]{64}$ ]]
           [[ "$IMAGE" == "${PREFIX}acr.azurecr.io/desk-mcp@sha256:"* ]]
           export KUBECONFIG="$RUNNER_TEMP/bridge.config"
           trap 'rm -f "$KUBECONFIG"' EXIT
           az aks get-credentials -g "$GROUP" -n "${PREFIX}-aks" --file "$KUBECONFIG"
           kubelogin convert-kubeconfig -l azurecli
           kubectl apply -f mcp/access.yaml
-          envsubst '$IMAGE $TENANT $PROJECT_OID $AUDIENCE $PREFIX $HOSTNAME_MCP' < mcp/deployment.yaml | kubectl apply -f -
+          envsubst '$IMAGE $MCP_TOKEN_SHA256 $PREFIX $HOSTNAME_MCP' < mcp/deployment.yaml | kubectl apply -f -
           kubectl -n desk-mcp rollout status deployment/bridge --timeout=5m
           # A valid certificate plus 401 proves anonymous callers cannot list tools.
           for i in {1..60}; do
@@ -96,7 +121,7 @@ jobs:
             sleep 8
           done
           [[ "$code" == 401 ]]
-          count=$(kubectl -n desk get pods -o json | jq '[.items[] | select(.status.phase=="Running" and .metadata.deletionTimestamp==null)] | length')
+          count=$(kubectl -n desk-mcp get pods -o json | jq '[.items[] | select(.status.phase=="Running" and .metadata.deletionTimestamp==null)] | length')
           echo "count=$count" >> "$GITHUB_OUTPUT"
   playground:
     needs: bridge

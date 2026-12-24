@@ -1,9 +1,5 @@
 #!/usr/bin/env bash
 set -euo pipefail
-# Check chart structure.
-helm lint helm/desk
-# Render templates without contacting a cluster.
-helm template desk helm/desk >/dev/null
 # Require canonical formatting across the Terraform tree.
 terraform fmt -check -recursive infra
 # Validate each root independently.

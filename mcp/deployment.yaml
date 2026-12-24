@@ -71,9 +71,7 @@ spec:
             allowPrivilegeEscalation: false
             capabilities: {drop: ["ALL"]}
           env:
-            - {name: TENANT, value: "${TENANT}"}
-            - {name: AUDIENCE, value: "${AUDIENCE}"}
-            - {name: PROJECT_OID, value: "${PROJECT_OID}"}
+            - {name: MCP_TOKEN_SHA256, value: "${MCP_TOKEN_SHA256}"}
           volumeMounts:
             - {name: api, mountPath: /var/run/secrets/kubernetes.io/serviceaccount, readOnly: true}
           resources:
