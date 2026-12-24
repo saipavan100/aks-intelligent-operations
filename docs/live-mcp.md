@@ -15,7 +15,7 @@ flowchart TD
 
 ## Scope
 
-Ask "How many pods are running in desk-mcp right now? Include the observation time." Then ask "Which pod has the most restarts? Check that pod by name." The desk_pods tool counts Running pods that are not terminating and reports readiness separately. The desk_pod_status tool finds one exact name.
+Ask "How many pods are running in desk-mcp right now? Include the observation time." Then ask "Which pod has the most restarts? Check that pod by name." The desk_pods tool counts Running pods that are not terminating and reports readiness separately. The desk_pod_status tool finds one exact name. The desk_deployments, desk_services and desk_events tools return selected deployment status, service ports and event reasons. Event messages are omitted.
 
 The count covers only desk-mcp, including the bridge itself. It excludes system pods and other namespaces. The service account can list pod objects in desk-mcp. Only selected status fields leave the server. The agent cannot read Secrets, execute commands or delete a pod.
 
